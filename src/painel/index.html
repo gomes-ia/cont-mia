@@ -79,6 +79,20 @@
   dialog { border:0; border-radius:14px; padding:24px; max-width:720px; width:calc(100% - 24px); max-height:92vh; box-shadow:0 10px 40px rgba(0,0,0,.25); }
   dialog::backdrop { background:rgba(0,0,0,.45); }
   details summary { cursor:pointer; }
+  .doc { position:relative; border:1px solid #9aa5a1; border-radius:6px; background:#fff; font-size:13px; line-height:1.45; overflow:hidden; }
+  .doc-topo { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; border-bottom:2px solid var(--verde); background:#f6f8f7; }
+  .doc-topo h3 { font-size:15px; } .doc-selo { font-weight:700; font-size:12px; padding:4px 10px; border-radius:999px; white-space:nowrap; }
+  .doc-selo.previa { background:#fff4d6; color:#5b4000; border:1px solid #e6cf8e; } .doc-selo.emitida { background:var(--verde-claro); color:var(--verde); border:1px solid #b6d4ca; }
+  .doc-sec { padding:10px 16px; border-bottom:1px solid #e3e8e5; } .doc-sec:last-child { border-bottom:0; }
+  .doc-sec h4 { margin:0 0 6px; font-size:11px; letter-spacing:.6px; text-transform:uppercase; color:var(--suave); }
+  .doc-par { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:4px 18px; }
+  .doc-par div span { display:block; font-size:11px; color:var(--suave); } .doc-par .l2 { grid-column:span 2; }
+  .doc-valores { display:flex; justify-content:space-between; align-items:baseline; font-size:15px; font-weight:700; }
+  .doc-marca { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; font-size:84px; font-weight:800; color:rgba(160,120,0,.09); transform:rotate(-24deg); letter-spacing:6px; }
+  @media print {
+    body * { visibility:hidden; } #nota-impressao, #nota-impressao * { visibility:visible; }
+    #nota-impressao { position:absolute; left:0; top:0; width:100%; } dialog { box-shadow:none; max-height:none; overflow:visible; }
+  }
 
   @media (max-width: 860px) {
     aside { display:none; } .tabbar { display:flex; }
@@ -390,11 +404,12 @@ async function emitir(avulsa) {
     const html = linhasResultado(j.resultados);
     if (avulsa) { $('res-avulsa-final').innerHTML = html; if ($('emitir-avulsa')) $('emitir-avulsa').hidden = true; }
     else { $('res-titulo').textContent = 'Resultado do envio'; $('res-corpo').innerHTML = html; $('resultado').hidden = false; $('emitir').hidden = true; $('descartar').hidden = true; }
+    document.querySelectorAll('#res-corpo [data-ficha], #res-avulsa-final [data-ficha]').forEach((a) => { a.onclick = () => verFicha(a.dataset.ficha); });
   } catch (e) { alert(e.message); } finally { trabalhando(false); }
 }
 function linhasResultado(rs) {
   return rs.map((r) => {
-    if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
+    if (r.situacao === 'gerada') { EMITIDAS[r.modeloId] = r; } if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <a data-ficha="${esc(r.modeloId)}">Ver nota emitida</a> <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
     if (r.situacao === 'rejeitada') return `<div class="estado erro" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Rejeitada: ${esc((r.erros || []).join(' | '))}</span></div>`;
     if (r.situacao === 'incerta') return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Sem confirmação (${esc(r.motivo || '')}). Não emita de novo: use Verificar envios incertos.</span></div>`;
     return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Não enviada: ${esc(r.motivo || '')}</span></div>`;
@@ -440,11 +455,57 @@ async function copiarBoletos() {
   const b = $('copiar-boletos'); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar dados dos boletos'; }, 1800);
 }
 
+const EMITIDAS = {};
+
+function docHtml(p, emitida) {
+  const v = p.valores, ib = p.ibscbs, d = (iso) => String(iso).split('-').reverse().join('/');
+  const selo = emitida ? `<span class="doc-selo emitida">EMITIDA · NFS-e nº ${esc(emitida.nNFSe || '?')}</span>` : '<span class="doc-selo previa">PRÉVIA · AINDA NÃO EMITIDA</span>';
+  return `<div class="doc" id="nota-impressao">
+    ${emitida ? '' : '<div class="doc-marca">PRÉVIA</div>'}
+    <div class="doc-topo"><div><h3>NFS-e · Nota Fiscal de Serviço eletrônica</h3><div class="suave pequeno">Visualização do ContMia (o DANFSe oficial é o do portal)</div></div>${selo}</div>
+    <div class="doc-sec"><h4>Identificação</h4><div class="doc-par">
+      <div><span>Competência</span>${d(p.competencia)}</div><div><span>Data de emissão</span>${d(p.emissao)}</div>
+      ${emitida && emitida.chave ? `<div class="l2"><span>Chave de acesso</span><span style="font-size:12px;color:var(--tinta);word-break:break-all">${esc(emitida.chave)}</span></div>` : ''}</div></div>
+    <div class="doc-sec"><h4>Prestador</h4><div class="doc-par">
+      <div class="l2"><span>Nome empresarial</span><strong>${esc(p.prestador.razaoSocial)}</strong>${p.prestador.fantasia ? ' (' + esc(p.prestador.fantasia) + ')' : ''}</div>
+      <div><span>CNPJ</span>${esc(p.prestador.cnpj)}</div><div><span>Município</span>${esc(p.prestador.municipio)}</div>
+      <div class="l2"><span>Regime</span>${esc(p.prestador.regime)}</div></div></div>
+    <div class="doc-sec"><h4>Tomador</h4><div class="doc-par">
+      <div class="l2"><span>Nome / razão social</span><strong>${esc(p.tomador.nome)}</strong></div>
+      <div><span>${esc(p.tomador.tipoDoc)}</span>${esc(p.tomador.doc)}</div>${p.tomador.email ? `<div><span>E-mail</span>${esc(p.tomador.email)}</div>` : ''}
+      ${p.tomador.endereco ? `<div class="l2"><span>Endereço</span>${esc(p.tomador.endereco)}</div>` : ''}</div></div>
+    <div class="doc-sec"><h4>Serviço</h4><div class="doc-par">
+      <div><span>Código de tributação nacional</span>${esc(p.servico.codigoTributacao)}</div><div><span>NBS</span>${esc(p.servico.nbs || '-')}</div>
+      <div class="l2"><span>Local da prestação</span>${esc(p.servico.local)}</div>
+      <div class="l2"><span>Descrição</span>${esc(p.servico.descricao)}</div></div></div>
+    <div class="doc-sec"><h4>Valores</h4>
+      <div class="doc-valores"><span>Valor do serviço</span><span>R$ ${brl(v.servico)}</span></div>
+      <div class="doc-par" style="margin-top:6px"><div><span>ISSQN</span>Tributável · ${v.issRetido ? '<strong style="color:var(--erro)">RETIDO</strong>' : 'não retido'}</div><div><span>Valor líquido</span>R$ ${brl(v.liquido)}</div>
+      ${v.aprox ? `<div class="l2"><span>Valor aproximado dos tributos (informativo)</span>Federal R$ ${brl(v.aprox.federal)} · Estadual R$ ${brl(v.aprox.estadual)} · Municipal R$ ${brl(v.aprox.municipal)}</div>` : ''}</div></div>
+    ${ib ? `<div class="doc-sec"><h4>IBS / CBS</h4><div class="doc-par"><div><span>Indicador da operação</span>${esc(ib.indicadorOperacao || '-')}</div><div><span>CST</span>${esc(ib.cst || '-')}</div><div class="l2"><span>Classificação tributária</span>${esc(ib.classificacao || '-')}</div></div></div>` : ''}
+    <div class="doc-sec"><h4>Cobrança</h4><div class="doc-par"><div><span>Vencimento do boleto</span>${d(p.vencimento)}</div></div></div>
+  </div>`;
+}
+
+function mostrarNota(item, emitida) {
+  const botoes = `<div class="grupo" style="margin-top:14px"><button class="botao sec" id="nota-imprimir">Imprimir / salvar PDF</button><button class="botao sec" id="nota-texto">Dados para o portal</button><button class="botao sec" data-fechar>Fechar</button></div>`;
+  abrirDialogo(docHtml(item.previa, emitida) + botoes);
+  $('nota-imprimir').onclick = () => window.print();
+  $('nota-texto').onclick = () => verFichaTexto(item.modeloId);
+}
+
 async function verFicha(id) {
+  const item = LOTE.itens.find((x) => x.modeloId === id);
+  if (item && item.previa) return mostrarNota(item, EMITIDAS[id]);
+  return verFichaTexto(id);
+}
+
+async function verFichaTexto(id) {
   const t = await (await fetch(`/api/ficha?${q()}&lote=${LOTE.id}&item=${encodeURIComponent(id)}`)).text();
   const it = LOTE.itens.find((x) => x.modeloId === id);
-  abrirDialogo(`<h3>Conferir nota</h3><p class="suave" style="margin:4px 0 0">${esc(it ? it.razaoSocial : '')} · R$ ${it ? brl(it.valor) : ''}${it && it.vencimento ? ` · boleto vence em ${esc(String(it.vencimento).split('-').reverse().join('/'))}` : ''}</p><pre id="ficha-texto">${esc(t)}</pre><div class="grupo"><button class="botao sec" id="ficha-copiar">Copiar dados</button><button class="botao sec" data-fechar>Fechar</button></div>`);
+  abrirDialogo(`<h3>Dados para o portal</h3><p class="suave" style="margin:4px 0 0">${esc(it ? it.razaoSocial : '')} · R$ ${it ? brl(it.valor) : ''}</p><pre id="ficha-texto">${esc(t)}</pre><div class="grupo"><button class="botao sec" id="ficha-copiar">Copiar dados</button><button class="botao sec" id="ficha-voltar">Ver a nota</button><button class="botao sec" data-fechar>Fechar</button></div>`);
   $('ficha-copiar').onclick = () => navigator.clipboard.writeText(t);
+  $('ficha-voltar').onclick = () => verFicha(id);
 }
 
 async function desenharEmitidas() {

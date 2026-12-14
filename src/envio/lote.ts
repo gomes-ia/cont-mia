@@ -12,7 +12,7 @@ import {
   type RespostaHttp,
   type Transporte,
 } from '../api/nacional.js';
-import { fichaCobranca, fichaEmissorNacional } from '../fichas.js';
+import { fichaCobranca, fichaEmissorNacional, previaDaNota, type PreviaNota } from '../fichas.js';
 import { carregarModelos, gerarNota, modeloSchema, type Modelo } from '../modelos.js';
 import { pastaEstadoPerfil, perfilPadrao, type Perfil } from '../perfis.js';
 import { dhEmiBrasilia, montarDps } from '../xml/dps-nacional.js';
@@ -89,6 +89,8 @@ export interface ItemLote {
   vencimento?: string;
   ficha?: string;
   boleto?: string;
+  /** dados para o visualizador da nota na tela */
+  previa?: PreviaNota;
 }
 
 export interface Lote {
@@ -259,6 +261,7 @@ export async function prepararLote(perfil: Perfil, p: ParametrosLote, deps: Depe
           situacao: 'pronta',
           vencimento: gerada.vencimento,
           ficha: fichaEmissorNacional(gerada, perfil.empresa.regime),
+          previa: previaDaNota(gerada, perfil.empresa),
           boleto: fichaCobranca(gerada),
         });
         continue;
@@ -294,6 +297,7 @@ export async function prepararLote(perfil: Perfil, p: ParametrosLote, deps: Depe
         xsdValido: xsd.valido,
         vencimento: gerada.vencimento,
         ficha: fichaEmissorNacional(gerada, perfil.empresa.regime),
+        previa: previaDaNota(gerada, perfil.empresa),
         boleto: fichaCobranca(gerada),
       });
     } catch (erro) {

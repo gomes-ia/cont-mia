@@ -181,3 +181,65 @@ export function fichaEmissorNacional(gerada: NotaGerada, regime: RegimeFicha = '
     `\n`
   );
 }
+
+/** Dados estruturados da nota para a TELA (visualizador). Nao e o DANFSe oficial. */
+export interface PreviaNota {
+  competencia: string;
+  emissao: string;
+  vencimento: string;
+  prestador: { razaoSocial: string; fantasia?: string; cnpj: string; municipio: string; regime: string; fone?: string; email?: string };
+  tomador: { nome: string; doc: string; tipoDoc: string; endereco?: string; email?: string };
+  servico: { codigoTributacao: string; nbs?: string; descricao: string; local: string };
+  valores: { servico: number; liquido: number; issRetido: boolean; aprox?: { federal: number; estadual: number; municipal: number } };
+  ibscbs?: { indicadorOperacao?: string; cst?: string; classificacao?: string };
+}
+
+export function previaDaNota(
+  gerada: NotaGerada,
+  empresa: { cnpj: string; razaoSocial: string; nomeFantasia?: string; regime: 'simples' | 'mei'; municipio: string; fone?: string; email?: string },
+): PreviaNota {
+  const { nota } = gerada;
+  const t = nota.tomador;
+  const s = nota.servico;
+  const n = nota.nacional;
+  const e = t.endereco;
+  const endereco =
+    e === undefined
+      ? undefined
+      : `${e.endereco}, ${e.numero} - ${e.bairro} - ${nomeDoMunicipio(e.codigoMunicipio)} - CEP ${e.cep}`;
+  const aprox = empresa.regime === 'mei' ? undefined : n?.valorAproximadoTributos;
+  return {
+    competencia: nota.competencia,
+    emissao: nota.dataEmissao,
+    vencimento: gerada.vencimento,
+    prestador: {
+      razaoSocial: empresa.razaoSocial,
+      ...(empresa.nomeFantasia !== undefined ? { fantasia: empresa.nomeFantasia } : {}),
+      cnpj: cnpjFormatado(empresa.cnpj),
+      municipio: empresa.municipio,
+      regime: empresa.regime === 'mei' ? 'Microempreendedor Individual (MEI)' : 'Simples Nacional - ME/EPP',
+      ...(empresa.fone !== undefined && empresa.fone !== '' ? { fone: empresa.fone } : {}),
+      ...(empresa.email !== undefined && empresa.email !== '' ? { email: empresa.email } : {}),
+    },
+    tomador: {
+      nome: t.razaoSocial,
+      doc: cnpjFormatado(t.cpfCnpj),
+      tipoDoc: (t.cpfCnpj ?? '').replace(/[^0-9]/g, '').length === 11 ? 'CPF' : 'CNPJ',
+      ...(endereco !== undefined ? { endereco } : {}),
+      ...(t.contato?.email !== undefined ? { email: t.contato.email } : {}),
+    },
+    servico: {
+      codigoTributacao: codigoPontuado(s.codigoTributacaoMunicipio),
+      ...(n?.nbs !== undefined ? { nbs: n.nbs } : {}),
+      descricao: s.discriminacao,
+      local: nomeDoMunicipio(s.codigoMunicipio),
+    },
+    valores: {
+      servico: gerada.valorServicos,
+      liquido: gerada.valorLiquido,
+      issRetido: s.issRetido === 1,
+      ...(aprox !== undefined ? { aprox } : {}),
+    },
+    ...(n !== undefined ? { ibscbs: { indicadorOperacao: n.codigoIndicadorOperacao, cst: n.cst, classificacao: n.classificacaoTributaria } } : {}),
+  };
+}
