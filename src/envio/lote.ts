@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../config.js';
 import { verificarAssinatura } from '../assinatura/assinar.js';
@@ -508,6 +508,35 @@ export function descartarLote(perfil: Perfil, loteId: string): void {
   const pastaLote = join('saida', 'envios', perfil.id, lote.ambiente, lote.competencia, `lote-${soDigitos(lote.id)}`);
   rmSync(pastaLote, { recursive: true, force: true });
   rmSync(join(pastaLotes(perfil), `${soDigitos(lote.id)}.json`), { force: true });
+}
+
+/**
+ * Apaga TUDO do ambiente de TREINO deste perfil: registros de notas, numeracao, lotes e arquivos.
+ * Producao nunca e tocada (por construcao: so remove entradas com ambiente 'treino').
+ */
+export function limparTreino(perfil: Perfil): { notas: number } {
+  const pasta = pastaEstado(perfil);
+  const estado = lerEnvios(pasta);
+  let notas = 0;
+  for (const [chave, n] of Object.entries(estado.notas)) {
+    if (n.ambiente === 'treino') {
+      delete estado.notas[chave];
+      notas += 1;
+    }
+  }
+  for (const chave of Object.keys(estado.proximoDps)) if (chave.startsWith('treino:')) delete estado.proximoDps[chave];
+  salvarEnvios(pasta, estado);
+  const dirLotes = pastaLotes(perfil);
+  if (existsSync(dirLotes)) {
+    for (const arq of readdirSync(dirLotes)) {
+      if (!arq.endsWith('.json')) continue;
+      const lote = JSON.parse(readFileSync(join(dirLotes, arq), 'utf8')) as { ambiente?: string };
+      if (lote.ambiente === 'treino') rmSync(join(dirLotes, arq), { force: true });
+    }
+  }
+  rmSync(join('saida', 'envios', perfil.id, 'treino'), { recursive: true, force: true });
+  rmSync(join('saida', 'envios', perfil.id, 'previas'), { recursive: true, force: true });
+  return { notas };
 }
 
 export function registrarEmitidaNoPortal(

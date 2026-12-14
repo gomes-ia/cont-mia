@@ -80,6 +80,10 @@
   dialog.largo { max-width:980px; }
   dialog::backdrop { background:rgba(0,0,0,.45); }
   details summary { cursor:pointer; }
+  .progresso { position:fixed; left:50%; top:14px; transform:translateX(-50%); z-index:50; display:flex; align-items:center; gap:12px; background:#1d2623; color:#fff; padding:12px 18px; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.28); max-width:min(640px, calc(100% - 24px)); font-size:14px; line-height:1.4; }
+  .giro { width:18px; height:18px; flex:none; border:3px solid rgba(255,255,255,.3); border-top-color:#fff; border-radius:50%; animation:gira 0.9s linear infinite; }
+  @keyframes gira { to { transform:rotate(360deg); } }
+  .progresso .tempo { opacity:.75; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .doc { position:relative; border:1px solid #9aa5a1; border-radius:6px; background:#fff; font-size:13px; line-height:1.45; overflow:hidden; }
   .doc-topo { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; border-bottom:2px solid var(--verde); background:#f6f8f7; }
   .doc-topo h3 { font-size:15px; } .doc-selo { font-weight:700; font-size:12px; padding:4px 10px; border-radius:999px; white-space:nowrap; }
@@ -126,6 +130,7 @@
 </div>
 <nav class="tabbar" id="tabbar" aria-label="Menu"></nav>
 
+<div class="progresso" id="progresso" hidden role="status" aria-live="polite"><span class="giro"></span><span id="prog-texto"></span><span class="tempo" id="prog-tempo"></span></div>
 <dialog id="dlg"><div id="dlg-corpo"></div></dialog>
 
 <script>
@@ -165,10 +170,19 @@ async function api(rota, corpo) {
 }
 const q = () => `perfil=${encodeURIComponent(PERFIL_ID)}`;
 
+let cronometro = null;
 function trabalhando(sim, texto) {
   BUSY = sim;
   document.querySelectorAll('[data-trava]').forEach((b) => { b.disabled = sim; });
   const a = $('ajuda'); if (a) a.textContent = sim ? (texto || a.dataset.padrao) : a.dataset.padrao;
+  const p = $('progresso');
+  if (cronometro) { clearInterval(cronometro); cronometro = null; }
+  if (!sim) { p.hidden = true; return; }
+  $('prog-texto').textContent = texto || 'Trabalhando…';
+  const inicio = Date.now();
+  const marca = () => { $('prog-tempo').textContent = Math.floor((Date.now() - inicio) / 1000) + ' s'; };
+  marca(); p.hidden = false;
+  cronometro = setInterval(marca, 1000);
 }
 
 /* ---------- casca: menu, perfil, rotas ---------- */
@@ -299,6 +313,16 @@ function resetarGerar() {
   $('emitir').hidden = true; $('resultado').hidden = true; $('descartar').hidden = true;
 }
 
+async function limparTreino() {
+  if (!confirm('Apagar TODAS as notas, arquivos e números do ambiente de TREINO? Isso não mexe em nada da Produção.')) return;
+  trabalhando(true, 'Limpando o treino…');
+  try {
+    const j = await api('/api/limpar-treino', { perfil: PERFIL_ID });
+    LOTE = null; desenharLista(); resetarGerar();
+    alert(j.notas > 0 ? `Treino limpo (${j.notas} nota(s) apagada(s)).` : 'O treino já estava limpo.');
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
 async function descartar() {
   if (!LOTE) return;
   if (!confirm('Descartar as notas geradas? Nada foi emitido e nenhum número de nota é gasto: pode gerar de novo quando quiser.')) return;
@@ -318,7 +342,8 @@ function desenharAmbiente() {
   if (govbr) { f.className = 'faixa info'; f.innerHTML = '<strong>Emissão pelo portal:</strong> o app prepara os dados; você emite no <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener">Emissor Nacional</a> com o seu login gov.br.'; return; }
   const prod = $('ambiente').value === 'producao';
   f.className = 'faixa ' + (prod ? 'prod' : 'treino');
-  f.innerHTML = prod ? '<strong>Produção:</strong> as notas emitidas aqui têm valor fiscal.' : '<strong>Treino:</strong> notas de teste, sem valor fiscal.';
+  f.innerHTML = prod ? '<strong>Produção:</strong> as notas emitidas aqui têm valor fiscal.' : '<strong>Treino:</strong> notas de teste, sem valor fiscal. <button class="link" id="limpar-treino" type="button">Limpar notas de treino</button>';
+  const lt = $('limpar-treino'); if (lt) lt.onclick = limparTreino;
 }
 function desenharLista() {
   const box = $('lista');
@@ -402,18 +427,18 @@ async function gerarAvulsa() {
 }
 
 async function emitir(avulsa) {
-  trabalhando(true, '1) Aguardando o PIN do token no Windows (até 10 minutos). 2) Depois do PIN, as notas são assinadas e enviadas; isso leva de alguns segundos a cerca de 1 minuto. Não feche esta página.');
+  trabalhando(true, 'Emitindo: digite o PIN do token na janela do Windows. Depois do PIN as notas são assinadas e enviadas (até 1 minuto). Não feche esta página.');
   try {
     const j = await api('/api/emitir', { perfil: PERFIL_ID, lote: LOTE.id });
     const html = linhasResultado(j.resultados);
     if (avulsa) { $('res-avulsa-final').innerHTML = html; if ($('emitir-avulsa')) $('emitir-avulsa').hidden = true; }
-    else { $('res-titulo').textContent = 'Resultado do envio'; $('res-corpo').innerHTML = html; $('resultado').hidden = false; $('emitir').hidden = true; $('descartar').hidden = true; }
+    else { $('res-titulo').textContent = 'Resultado do envio'; $('res-corpo').innerHTML = html + (j.resultados.some((x) => x.situacao === 'gerada') ? `<div style="margin-top:12px"><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/baixar-tudo?${q()}&lote=${LOTE.id}">Baixar tudo (PDFs e XMLs em ZIP)</a></div>` : ''); $('resultado').hidden = false; $('emitir').hidden = true; $('descartar').hidden = true; }
     document.querySelectorAll('#res-corpo [data-ficha], #res-avulsa-final [data-ficha]').forEach((a) => { a.onclick = () => verFicha(a.dataset.ficha); });
   } catch (e) { alert(e.message); } finally { trabalhando(false); }
 }
 function linhasResultado(rs) {
   return rs.map((r) => {
-    if (r.situacao === 'gerada') { EMITIDAS[r.modeloId] = r; } if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <a data-ficha="${esc(r.modeloId)}">Ver nota emitida</a> ${r.arquivoPdf ? `<span class="suave">${r.pdfOficial ? "PDF oficial do governo salvo" : "PDF do ContMia salvo (o oficial estava indisponível)"}</span>` : ""} <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
+    if (r.situacao === 'gerada') { EMITIDAS[r.modeloId] = r; } if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <a data-ficha="${esc(r.modeloId)}">Ver nota emitida</a> <a href="/api/pdf?${q()}&lote=${LOTE.id}&item=${encodeURIComponent(r.modeloId)}&baixar=1">PDF</a> <a href="/api/xml?${q()}&lote=${LOTE.id}&item=${encodeURIComponent(r.modeloId)}">XML</a> ${r.arquivoPdf ? `<span class="suave">${r.pdfOficial ? "PDF oficial do governo salvo" : "PDF do ContMia salvo (o oficial estava indisponível)"}</span>` : ""} <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
     if (r.situacao === 'rejeitada') return `<div class="estado erro" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Rejeitada: ${esc((r.erros || []).join(' | '))}</span></div>`;
     if (r.situacao === 'incerta') return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Sem confirmação (${esc(r.motivo || '')}). Não emita de novo: use Verificar envios incertos.</span></div>`;
     return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Não enviada: ${esc(r.motivo || '')}</span></div>`;

@@ -28,7 +28,7 @@ for (const p of readdirSync(temporario)) rmSync(join(temporario, p, 'estado'), {
 
 // importa DEPOIS de definir PERFIS_DIR (o modulo le a variavel ao carregar)
 const { carregarPerfil, listarPerfis } = await import('../perfis.js');
-const { prepararLote, emitirLote, descartarLote, verificarIncertas, registrarEmitidaNoPortal } = await import('../envio/lote.js');
+const { prepararLote, emitirLote, descartarLote, limparTreino, verificarIncertas, registrarEmitidaNoPortal } = await import('../envio/lote.js');
 const { assinadorSimulado, criarTransporteSimulado } = await import('../envio/transporte.js');
 const { lerEnvios } = await import('../envio/estado.js');
 const { pastaEstadoPerfil } = await import('../perfis.js');
@@ -111,6 +111,17 @@ try {
     descarteEmitido = true;
   }
   confere('lote ja emitido nao pode ser descartado', descarteEmitido);
+
+  console.log('\n4c. Limpar treino nao toca na producao');
+  const antesPrd = Object.values(lerEnvios(pastaEstadoPerfil('leandro')).notas).filter((n) => n.ambiente === 'producao').length;
+  const lim = limparTreino(leandro);
+  const aposLimpar = lerEnvios(pastaEstadoPerfil('leandro'));
+  confere('apagou as notas de treino', lim.notas > 0 && !Object.values(aposLimpar.notas).some((n) => n.ambiente === 'treino'));
+  confere('numeracao do treino zerada', !Object.keys(aposLimpar.proximoDps).some((k) => k.startsWith('treino:')));
+  confere('producao intacta', Object.values(aposLimpar.notas).filter((n) => n.ambiente === 'producao').length === antesPrd && antesPrd > 0);
+  const regerar = await prepararLote(leandro, { ambiente: 'treino', ano: 2026, mes: 12, ...data, itens: todos }, deps);
+  confere('depois de limpar, o treino volta do numero 1', regerar.itens.every((i) => i.situacao === 'pronta') && regerar.itens[0]?.nDPS === 1);
+  descartarLote(leandro, regerar.id);
 
   console.log('\n5. Rejeicao pelo Sistema Nacional libera nova tentativa');
   const loteRej = await prepararLote(leandro, { ambiente: 'treino', ano: 2027, mes: 1, emissao: '2027-01-05', itens: [{ modeloId: 'orbe' }] }, deps);

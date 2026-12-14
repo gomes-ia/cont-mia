@@ -25,12 +25,14 @@ import {
   moldeDeModelo,
   prepararLote,
   descartarLote,
+  limparTreino,
   registrarEmitidaNoPortal,
   verificarIncertas,
   type Dependencias,
   type EntradaManual,
 } from '../envio/lote.js';
 import { chaveNota, lerEnvios } from '../envio/estado.js';
+import { criarZip } from '../zip.js';
 import { completarComNfseXml, dadosDePrevia, gerarPdfDanfse, htmlDanfse, nomeBaseDoArquivo, prefixoDoArquivo } from '../danfse.js';
 import {
   assinadorSimulado,
@@ -457,6 +459,36 @@ async function tratarComContexto(req: IncomingMessage, res: ServerResponse, remo
       const perfil = perfilDoPedido(corpo);
       return { resultados: await emitirLote(perfil, String(corpo.lote), await dependencias(perfil)) };
     });
+    return;
+  }
+
+  if (post && rota === '/api/limpar-treino') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => limparTreino(perfilDoPedido(corpo)));
+    return;
+  }
+
+  // todos os PDFs e XMLs das notas emitidas de um lote, num ZIP
+  if (get && rota === '/api/baixar-tudo') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const lote = lerLote(perfil, url.searchParams.get('lote') ?? '');
+    const notas = lerEnvios(pastaEstadoPerfil(perfil.id)).notas;
+    const arquivos: Array<{ nome: string; dados: Buffer }> = [];
+    for (const item of lote.itens) {
+      const n = notas[chaveNota(lote.ambiente, lote.competencia, item.modeloId)];
+      if (n?.situacao !== 'gerada') continue;
+      for (const caminho of [n.arquivoPdf, n.arquivoXml]) {
+        if (caminho !== undefined && existsSync(caminho)) arquivos.push({ nome: basename(caminho), dados: readFileSync(caminho) });
+      }
+    }
+    if (arquivos.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Nenhuma nota emitida neste lote.');
+      return;
+    }
+    const [ano, mes] = lote.competencia.split('-');
+    const nomeZip = `${prefixoDoArquivo(perfil.empresa.razaoSocial)}_${mes}_${ano}.zip`;
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${nomeZip}"`, 'Cache-Control': 'no-store' });
+    res.end(criarZip(arquivos));
     return;
   }
 
