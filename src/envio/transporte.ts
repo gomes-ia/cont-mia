@@ -38,12 +38,16 @@ export function criarTransporteWindows(thumbprint: string): Transporte {
       falha = (erro as Error).message;
     }
 
-    const recebidas: RespostaHttp[] = existsSync(arquivoSaida)
+    const linhas = existsSync(arquivoSaida)
       ? readFileSync(arquivoSaida, 'utf8')
           .split('\n')
           .filter((linha) => linha.trim() !== '')
-          .map((linha) => JSON.parse(linha) as RespostaHttp)
+          .map((linha) => JSON.parse(linha) as RespostaHttp & { soDanfse?: boolean })
       : [];
+    const danfses = new Map(linhas.filter((x) => x.soDanfse === true).map((x) => [x.id, x.danfse]));
+    const recebidas: RespostaHttp[] = linhas
+      .filter((x) => x.soDanfse !== true)
+      .map((x) => (danfses.get(x.id) !== undefined ? { ...x, danfse: danfses.get(x.id) as string } : x));
 
     return pedidos.map(
       (p): RespostaHttp =>

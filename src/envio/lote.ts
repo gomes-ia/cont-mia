@@ -415,8 +415,7 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
     dpsEntrada: i.arquivoDps as string,
     dpsSaida: (i.arquivoDps as string).replace('.xml', '-assinado.xml'),
     algoritmo: config.ASSINATURA_DPS,
-    danfseBase: baseDanfse(lote.ambiente),
-    danfseSaida: join(destino, `${bases.get(i.modeloId) as string}.pdf`),
+    ...(baseDanfse(lote.ambiente) !== '' ? { danfseBase: baseDanfse(lote.ambiente), danfseSaida: join(destino, `${bases.get(i.modeloId) as string}.pdf`) } : {}),
   }));
   let respostas;
   try {

@@ -88,6 +88,7 @@ if ($lista.Count -gt 0) {
   } catch { }
 }
 
+$pendDanfse = @()
 foreach ($p in $lista) {
   $linha = @{ id = $p.id; metodo = $p.metodo; url = $p.url }
   if ($falhasAssinatura.ContainsKey([string]$p.id)) {
@@ -105,28 +106,12 @@ foreach ($p in $lista) {
     $linha.tipo = [string]$resp.Content.Headers.ContentType
     $linha.local = if ($resp.Headers.Location) { [string]$resp.Headers.Location } else { $null }
 
-    # DANFSe oficial (PDF): depois de um POST 201 o PDF e baixado pela chave de acesso. O servico do
-    # governo oscila (ja respondeu 503), entao tenta algumas vezes; se nao der, o app usa o PDF dele.
+    # DANFSe oficial: guarda para baixar depois, em rodadas (ver depois do laco)
     if ($p.danfseBase -and $p.danfseSaida -and $linha.status -eq 201) {
-      $linha.danfse = 'sem chave'
       try {
         $chaveAcesso = [string](($linha.corpo | ConvertFrom-Json).chaveAcesso)
-        if ($chaveAcesso) {
-          for ($t = 1; $t -le 4; $t++) {
-            Start-Sleep -Seconds ($t * 2)
-            try {
-              $rd = $cliente.GetAsync(($p.danfseBase.TrimEnd('/') + '/' + $chaveAcesso)).GetAwaiter().GetResult()
-              $tipoPdf = [string]$rd.Content.Headers.ContentType
-              if ([int]$rd.StatusCode -eq 200 -and $tipoPdf -match 'pdf') {
-                [System.IO.File]::WriteAllBytes($p.danfseSaida, $rd.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
-                $linha.danfse = 'ok'
-                break
-              }
-              $linha.danfse = 'HTTP ' + [int]$rd.StatusCode
-            } catch { $linha.danfse = 'erro de rede' }
-          }
-        }
-      } catch { $linha.danfse = 'erro ao ler a chave' }
+        if ($chaveAcesso) { $pendDanfse += @{ id = [string]$p.id; url = ($p.danfseBase.TrimEnd('/') + '/' + $chaveAcesso); saida = [string]$p.danfseSaida } }
+      } catch { }
     }
   } catch {
     # Depois de um POST, falha de rede significa que NAO sabemos se a nota foi gerada.
@@ -134,6 +119,29 @@ foreach ($p in $lista) {
     $linha.ambiguo = ($p.metodo -eq 'POST')
   }
   [System.IO.File]::AppendAllText($Saida, ((ConvertTo-Json -InputObject $linha -Compress -Depth 4) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# DANFSe oficial (PDF): depois que TODAS as notas foram enviadas, tenta baixar o PDF de cada uma em
+# ate 3 rodadas (o servico do governo oscila). Resultado em linhas extras (soDanfse).
+$restantes = @($pendDanfse)
+$motivos = @{}
+for ($rodada = 1; $rodada -le 3 -and $restantes.Count -gt 0; $rodada++) {
+  Start-Sleep -Seconds (2 * $rodada)
+  $proximos = @()
+  foreach ($d in $restantes) {
+    try {
+      $rd = $cliente.GetAsync($d.url).GetAwaiter().GetResult()
+      if ([int]$rd.StatusCode -eq 200 -and ([string]$rd.Content.Headers.ContentType) -match 'pdf') {
+        [System.IO.File]::WriteAllBytes($d.saida, $rd.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+        $motivos[$d.id] = 'ok'
+      } else { $motivos[$d.id] = 'HTTP ' + [int]$rd.StatusCode; $proximos += $d }
+    } catch { $motivos[$d.id] = 'erro de rede'; $proximos += $d }
+  }
+  $restantes = @($proximos)
+}
+foreach ($d in $pendDanfse) {
+  $o = @{ id = $d.id; soDanfse = $true; danfse = [string]$motivos[$d.id] }
+  [System.IO.File]::AppendAllText($Saida, ((ConvertTo-Json -InputObject $o -Compress) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 }
 
 Write-Output (@{ ok = $true; pedidos = $lista.Count; saida = $Saida } | ConvertTo-Json -Compress)

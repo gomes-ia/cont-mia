@@ -28,7 +28,7 @@ import {
   type EntradaManual,
 } from '../envio/lote.js';
 import { chaveNota, lerEnvios } from '../envio/estado.js';
-import { dadosDePrevia, gerarPdfDanfse, nomeBaseDoArquivo, prefixoDoArquivo } from '../danfse.js';
+import { completarComNfseXml, dadosDePrevia, gerarPdfDanfse, htmlDanfse, nomeBaseDoArquivo, prefixoDoArquivo } from '../danfse.js';
 import {
   assinadorSimulado,
   criarAssinadorWindows,
@@ -468,7 +468,7 @@ async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   // PDF e XML da nota: depois de emitida, os arquivos gravados na emissao; antes, uma PREVIA em PDF.
-  if (get && (rota === '/api/pdf' || rota === '/api/xml')) {
+  if (get && (rota === '/api/pdf' || rota === '/api/xml' || rota === '/api/nota')) {
     const perfil = perfilDoPedido(url.searchParams);
     const lote = lerLote(perfil, url.searchParams.get('lote') ?? '');
     const item = lote.itens.find((i) => i.modeloId === url.searchParams.get('item'));
@@ -479,6 +479,22 @@ async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const registro = lerEnvios(pastaEstadoPerfil(perfil.id)).notas[chaveNota(lote.ambiente, lote.competencia, item.modeloId)];
     const base = nomeBaseDoArquivo(prefixoDoArquivo(perfil.empresa.razaoSocial), item.razaoSocial, lote.competencia);
     const baixar = url.searchParams.get('baixar') === '1';
+
+    if (rota === '/api/nota') {
+      // a nota na tela (HTML, igual ao PDF): funciona em qualquer navegador, sem depender do leitor de PDF
+      if (item.previa === undefined) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('sem dados');
+        return;
+      }
+      let dados = dadosDePrevia(item.previa, lote.ambiente);
+      if (registro?.situacao === 'gerada') {
+        dados = { ...dados, emitida: true, ...(registro.nNFSe !== undefined ? { nNFSe: registro.nNFSe } : {}), ...(registro.chave !== undefined ? { chave: registro.chave } : {}) };
+        if (registro.arquivoXml !== undefined && existsSync(registro.arquivoXml)) dados = completarComNfseXml(dados, readFileSync(registro.arquivoXml, 'utf8'));
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(htmlDanfse(dados));
+      return;
+    }
 
     if (rota === '/api/xml') {
       const arquivo = registro?.situacao === 'gerada' ? registro.arquivoXml : undefined;

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,9 +10,21 @@ import { join } from 'node:path';
  * uso: npm run teste-envio
  */
 
+// O teste grava arquivos em saida/envios (XML, PDF): guarda o que ja existe para apagar so o que ele criar.
+function listar(pasta: string): string[] {
+  if (!existsSync(pasta)) return [];
+  return readdirSync(pasta).flatMap((n) => {
+    const c = join(pasta, n);
+    return statSync(c).isDirectory() ? [c, ...listar(c)] : [c];
+  });
+}
+const antesDoTeste = new Set(listar(join('saida', 'envios')));
+
 const temporario = mkdtempSync(join(tmpdir(), 'emissor-ia-perfis-'));
 process.env.PERFIS_DIR = temporario;
 if (existsSync(join('dados', 'perfis'))) cpSync(join('dados', 'perfis'), temporario, { recursive: true });
+// o teste parte do zero: sem o estado de emissoes reais (notas ja emitidas, numeracao, lotes)
+for (const p of readdirSync(temporario)) rmSync(join(temporario, p, 'estado'), { recursive: true, force: true });
 
 // importa DEPOIS de definir PERFIS_DIR (o modulo le a variavel ao carregar)
 const { carregarPerfil, listarPerfis } = await import('../perfis.js');
@@ -177,6 +189,7 @@ try {
   confere('MEI com certificado e recusado ate a verificacao do DPS de MEI', meiCert);
 } finally {
   rmSync(temporario, { recursive: true, force: true });
+  for (const c of listar(join('saida', 'envios')).reverse()) if (!antesDoTeste.has(c)) rmSync(c, { recursive: true, force: true });
 }
 
 console.log(falhas === 0 ? '\nTODOS OS TESTES PASSARAM.' : `\n${falhas} FALHA(S).`);

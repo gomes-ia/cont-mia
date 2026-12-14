@@ -33,7 +33,8 @@ const esquema = z.object({
    * sob /API/ e a producao nao. Se o diagnostico (npm run api-teste) mostrar outro caminho, ajuste aqui.
    */
   NFSE_API_TREINO: z.string().url().default('https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional'),
-  NFSE_DANFSE_TREINO: z.string().url().default('https://adn.producaorestrita.nfse.gov.br/danfse'),
+  // o treino nao tem o servico de DANFSe (404 em tudo); vazio = nem tenta
+  NFSE_DANFSE_TREINO: z.string().default(''),
   NFSE_DANFSE_PRODUCAO: z.string().url().default('https://adn.nfse.gov.br/danfse'),
   NFSE_API_PRODUCAO: z.string().url().default('https://sefin.nfse.gov.br/SefinNacional'),
   /** Pasta onde o XML das notas de PRODUCAO e arquivado (ano/MES-AA). Vazio = so saida/. */
