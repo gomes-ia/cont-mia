@@ -43,6 +43,9 @@ function Assinar-Um($cert, $rsa, [string]$entrada, [string]$saida, [string]$algo
   $assinador.ComputeSignature()   # aqui o Windows/SafeSign pede o PIN, se for token
 
   [void]$xml.DocumentElement.AppendChild($xml.ImportNode($assinador.GetXml(), $true))
-  [System.IO.File]::WriteAllText($saida, $xml.OuterXml, (New-Object System.Text.UTF8Encoding($false)))
+  # O Sistema Nacional exige a declaracao de codificacao (E1229); a assinatura cobre so o infDPS.
+  $corpoXml = $xml.OuterXml
+  if (-not $corpoXml.StartsWith('<?xml')) { $corpoXml = '<?xml version="1.0" encoding="UTF-8"?>' + $corpoXml }
+  [System.IO.File]::WriteAllText($saida, $corpoXml, (New-Object System.Text.UTF8Encoding($false)))
 }
 
