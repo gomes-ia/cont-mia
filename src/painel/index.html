@@ -339,7 +339,11 @@ function ambienteAtual() { const el = MODO === 'avulsa' ? $('ambiente-av') : $('
 function desenharAmbiente() {
   const f = $('faixa-amb'); if (!f) return;
   const govbr = P.perfil.emissao.metodo === 'govbr';
-  if (govbr) { f.className = 'faixa info'; f.innerHTML = '<strong>Emissão pelo portal:</strong> o app prepara os dados; você emite no <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener">Emissor Nacional</a> com o seu login gov.br.'; return; }
+  if (govbr) {
+    f.className = 'faixa info';
+    f.innerHTML = '<strong>Como emitir, em 3 passos</strong><ol style="margin:8px 0 12px 18px;padding:0"><li>Clique em <strong>Gerar notas</strong> e confira os dados em <strong>Conferir nota</strong>.</li><li>Clique em <strong>Abrir Emissor Nacional</strong>. Se você não estiver logada, o portal pede o gov.br e depois te leva de volta para emitir. Emita a nota com os dados da ficha.</li><li>Volte aqui e digite o número da nota em <strong>Registrar nota emitida</strong>.</li></ol><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none;height:42px;font-size:14px" href="https://www.nfse.gov.br/EmissorNacional/" target="_blank" rel="noopener">Abrir Emissor Nacional (gov.br)</a>';
+    return;
+  }
   const prod = $('ambiente').value === 'producao';
   f.className = 'faixa ' + (prod ? 'prod' : 'treino');
   f.innerHTML = prod ? '<strong>Produção:</strong> as notas emitidas aqui têm valor fiscal.' : '<strong>Treino:</strong> notas de teste, sem valor fiscal. <button class="link" id="limpar-treino" type="button">Limpar notas de treino</button>';
