@@ -1,0 +1,35 @@
+{
+  "rps": {
+    "numero": 1,
+    "serie": "1",
+    "tipo": 1
+  },
+  "dataEmissao": "2026-08-17",
+  "competencia": "2026-08-17",
+  "servico": {
+    "valorServicos": 1500.0,
+    "issRetido": 2,
+    "itemListaServico": "01.07",
+    "codigoTributacaoMunicipio": "010700",
+    "discriminacao": "Servicos de suporte e manutencao de sistemas de informacao referentes ao mes de agosto de 2026.",
+    "codigoMunicipio": 3539400,
+    "exigibilidadeISS": 1
+  },
+  "tomador": {
+    "cpfCnpj": "00000000000191",
+    "razaoSocial": "CLIENTE EXEMPLO LTDA",
+    "endereco": {
+      "endereco": "Rua Exemplo",
+      "numero": "100",
+      "bairro": "Centro",
+      "codigoMunicipio": 3506003,
+      "uf": "SP",
+      "cep": "17010000"
+    },
+    "contato": {
+      "email": "financeiro@exemplo.com.br"
+    }
+  },
+  "optanteSimplesNacional": 1,
+  "incentivoFiscal": 2
+}

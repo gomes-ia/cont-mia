@@ -1,0 +1,15 @@
+{
+  "name": "ContMia",
+  "short_name": "ContMia",
+  "description": "Emissão de notas fiscais de serviço, clientes e cobranças.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f4f2",
+  "theme_color": "#1f6b5c",
+  "icons": [
+    { "src": "/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6b5c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icone.svg">
+<title>ContMia</title>
+<style>
+  :root { --tinta:#1d2623; --suave:#566360; --linha:#d9dedb; --campo:#b9c2be; --fundo:#f3f4f2; --verde:#1f6b5c; --verde-claro:#e6f0ec; --ok:#1f7a5c; --erro:#a3261e; --aviso:#8a5a00; --menu:248px; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { background:var(--fundo); color:var(--tinta); font-family:system-ui,"Segoe UI",Roboto,sans-serif; font-size:15px; }
+  h1 { margin:0; font-size:24px; font-weight:650; } h2 { margin:0; font-size:18px; font-weight:650; } h3 { margin:0; font-size:16px; font-weight:650; }
+  p { margin:0; } .suave { color:var(--suave); font-size:14px; } .pequeno { font-size:13px; }
+  button { font:inherit; } a { color:var(--verde); }
+  input, select, textarea { font:inherit; font-size:14px; color:var(--tinta); height:42px; padding:0 10px; border:1px solid var(--campo); border-radius:8px; background:#fff; width:100%; }
+  textarea { height:auto; padding:10px; min-height:70px; resize:vertical; }
+  input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline:2px solid var(--verde); outline-offset:1px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--suave); min-width:0; }
+  [hidden] { display:none !important; }
+
+  /* estrutura do app */
+  #app { display:flex; min-height:100vh; }
+  aside { width:var(--menu); flex:none; background:#fff; border-right:1px solid var(--linha); padding:20px 14px; display:flex; flex-direction:column; gap:4px; position:sticky; top:0; height:100vh; overflow-y:auto; }
+  .marca { display:flex; align-items:center; gap:10px; padding:4px 8px 14px; }
+  .logo { width:34px; height:34px; border-radius:9px; background:var(--verde); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex:none; }
+  .perfil-sel { border:1px solid var(--linha); border-radius:12px; padding:8px; margin-bottom:12px; display:flex; flex-direction:column; gap:6px; }
+  .perfil-sel select { height:36px; font-weight:600; }
+  .item-menu { display:flex; align-items:center; gap:12px; height:42px; padding:0 12px; border-radius:10px; color:var(--tinta); text-decoration:none; font-weight:500; }
+  .item-menu:hover { background:#f3f6f4; } .item-menu.ativo { background:var(--verde-claro); color:var(--verde); font-weight:650; }
+  .item-menu svg, .aba svg { flex:none; }
+  .etiqueta { font-size:11px; color:var(--suave); border:1px solid #c3cbc7; border-radius:999px; padding:1px 8px; margin-left:auto; white-space:nowrap; }
+  .coluna { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .topo { height:64px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0 32px; background:#fff; border-bottom:1px solid var(--linha); }
+  .chip { display:flex; align-items:center; gap:8px; border:1px solid var(--linha); border-radius:999px; padding:7px 14px; font-size:13px; background:#fff; }
+  .ponto { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; } .ponto.ruim { background:var(--erro); }
+  main { padding:28px 32px 48px; display:flex; flex-direction:column; gap:20px; max-width:1040px; width:100%; }
+  .tabbar { display:none; position:fixed; left:0; right:0; bottom:0; z-index:5; height:calc(64px + env(safe-area-inset-bottom)); padding-bottom:env(safe-area-inset-bottom); background:#fff; border-top:1px solid var(--linha); }
+  .aba { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:11.5px; color:var(--suave); text-decoration:none; }
+  .aba.ativo { color:var(--verde); font-weight:650; }
+
+  /* componentes */
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:12px; padding:24px; display:flex; flex-direction:column; gap:18px; }
+  .linha { display:flex; flex-wrap:wrap; gap:14px 16px; align-items:flex-end; justify-content:space-between; }
+  .grupo { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  .segmento { display:flex; gap:4px; background:#e1e6e3; border-radius:12px; padding:4px; width:max-content; max-width:100%; }
+  .segmento button { border:0; background:transparent; padding:9px 22px; border-radius:9px; font-size:14px; color:var(--suave); cursor:pointer; }
+  .segmento button.ativo { background:#fff; color:var(--verde); font-weight:650; }
+  .lista { border:1px solid var(--linha); border-radius:10px; overflow:hidden; background:#fff; }
+  .item { display:flex; flex-wrap:wrap; gap:10px 20px; align-items:center; padding:16px; border-bottom:1px solid #e6eae8; }
+  .item:last-child { border-bottom:0; } .item.fora { background:#f6f7f6; }
+  .caixa { width:24px; height:24px; border-radius:7px; border:2px solid var(--verde); background:#fff; padding:0; display:flex; align-items:center; justify-content:center; flex:none; cursor:pointer; }
+  .caixa.on { background:var(--verde); }
+  .nome { font-weight:600; font-size:15px; } .meio { flex:1 1 220px; min-width:0; }
+  .valor { display:flex; align-items:center; gap:6px; color:var(--suave); font-size:14px; flex-direction:row; }
+  .valor input { width:130px; text-align:right; font-weight:600; }
+  .estado { flex:1 1 100%; padding-left:44px; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; font-size:13px; }
+  .estado.ok { color:var(--ok); } .estado.erro { color:var(--erro); } .estado.aviso { color:var(--aviso); }
+  .estado a, .link { font-weight:600; cursor:pointer; background:none; border:0; padding:0; text-decoration:underline; color:var(--verde); }
+  .estado input { width:110px; height:34px; }
+  .botao { height:48px; padding:0 28px; border-radius:10px; border:0; background:var(--verde); color:#fff; font-size:16px; font-weight:650; cursor:pointer; }
+  .botao.sec { background:#fff; color:var(--verde); border:1px solid var(--verde); font-size:14px; height:42px; padding:0 18px; font-weight:600; }
+  .botao.pequeno { height:34px; padding:0 14px; font-size:13px; }
+  .botao.perigo { color:var(--erro); border-color:var(--erro); }
+  .botao:disabled { background:#eceeed; color:#6b7774; border-color:#c3cbc7; cursor:not-allowed; }
+  .faixa { border-radius:10px; padding:12px 16px; font-size:14px; line-height:1.5; }
+  .faixa.treino { background:#eef4f1; border:1px solid #cfd8d4; } .faixa.prod { background:#fbeceb; border:1px solid #e3b3af; color:#6e1912; }
+  .faixa.sim { background:#fff4d6; border:1px solid #e6cf8e; color:#5b4000; } .faixa.info { background:#eef4f1; border:1px solid #cfd8d4; }
+  .total { font-size:20px; font-weight:700; color:var(--tinta); }
+  .grade { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:14px 16px; } .grade .l2 { grid-column:span 2; } .grade .l3 { grid-column:span 3; }
+  .resultado { display:flex; flex-direction:column; gap:10px; background:#f3f6f4; border:1px solid #cfd8d4; border-radius:10px; padding:16px; }
+  .vazio { text-align:center; padding:40px 16px; color:var(--suave); }
+  .cliente { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:16px; border-bottom:1px solid #e6eae8; }
+  .cliente:last-child { border-bottom:0; }
+  pre { margin:12px 0; padding:14px; background:#f3f4f2; border-radius:8px; max-height:55vh; overflow:auto; font-size:12.5px; line-height:1.5; white-space:pre-wrap; }
+  dialog { border:0; border-radius:14px; padding:24px; max-width:720px; width:calc(100% - 24px); max-height:92vh; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  details summary { cursor:pointer; }
+
+  @media (max-width: 860px) {
+    aside { display:none; } .tabbar { display:flex; }
+    .topo { padding:0 16px; } main { padding:18px 16px 96px; }
+    .cartao { padding:18px 16px; } .grade { grid-template-columns:1fr; } .grade .l2, .grade .l3 { grid-column:span 1; }
+    .estado { padding-left:0; } .item { padding:14px 12px; } .valor input { width:112px; }
+    .botao { width:100%; } .grupo .botao { flex:1; }
+    .segmento { width:100%; } .segmento button { flex:1; padding:9px 10px; }
+    main { gap:14px; } .cartao { gap:14px; }
+    #painel-mensal .grupo label { flex:1 1 90px; } #painel-mensal .grupo label:first-child { flex:1.8 1 110px; } .grupo select { padding:0 6px; } .linha .grupo { width:100%; }
+    h1 { font-size:22px; } .chip.cert { display:none; }
+    .perfil-topo { display:flex !important; }
+  }
+  @media (min-width: 861px) { .perfil-topo { display:none !important; } }
+  .perfil-topo { display:none; align-items:center; gap:8px; min-width:0; }
+  .perfil-topo select { height:36px; max-width:180px; font-weight:600; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="menu" aria-label="Menu principal"></aside>
+  <div class="coluna">
+    <header class="topo">
+      <div class="perfil-topo"><img src="/icone.svg" alt="" width="34" height="34" style="border-radius:9px;flex:none"><select id="perfil-topo" aria-label="Usuário"></select></div>
+      <div class="suave" id="migalha"></div>
+      <div class="chip cert" id="chip-cert" hidden></div>
+    </header>
+    <main id="conteudo" aria-live="polite"></main>
+  </div>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Menu"></nav>
+
+<dialog id="dlg"><div id="dlg-corpo"></div></dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const brl = (n) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const num = (t) => { const s = String(t).trim().replace(/\./g, '').replace(',', '.'); const n = Number(s); return s !== '' && Number.isFinite(n) ? n : NaN; };
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const so = (t) => String(t ?? '').replace(/[^0-9]/g, '');
+const ICONES = {
+  inicio:'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+  notas:'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5 M9 13h6 M9 17h6',
+  clientes:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8',
+  cobrancas:'M2 6h20v12H2z M2 10h20',
+  atendimentos:'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z',
+  impostos:'M4 20V10 M10 20V4 M16 20v-8 M22 20H2',
+  config:'M4 6h16 M4 12h16 M4 18h16 M9 4v4 M15 10v4 M7 16v4',
+  mais:'M5 12h.01 M12 12h.01 M19 12h.01',
+};
+const icone = (k, t = 20) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONES[k]}"></path></svg>`;
+const MENU = [
+  { id:'inicio', nome:'Início' }, { id:'notas', nome:'Notas fiscais' }, { id:'clientes', nome:'Clientes' },
+  { id:'cobrancas', nome:'Cobranças' }, { id:'atendimentos', nome:'Atendimentos', aDefinir:true },
+  { id:'impostos', nome:'Impostos', aDefinir:true }, { id:'config', nome:'Configurações' },
+];
+const ABAS = [ { id:'inicio', nome:'Início' }, { id:'notas', nome:'Notas' }, { id:'clientes', nome:'Clientes' }, { id:'cobrancas', nome:'Cobranças' }, { id:'mais', nome:'Mais' } ];
+
+let SESSAO = null, PERFIL_ID = null, P = null, LOTE = null, MODO = 'mensal', EMPRESAS = [], BUSY = false;
+
+async function api(rota, corpo) {
+  const r = await fetch(rota, corpo === undefined ? {} : { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(corpo) });
+  const j = await r.json();
+  if (!('ok' in j)) throw new Error('O servidor do app é de uma versão antiga. No terminal onde ele está rodando, aperte Ctrl+C e rode npm run painel de novo.');
+  if (!j.ok) throw new Error(j.mensagem || 'Erro inesperado');
+  return j;
+}
+const q = () => `perfil=${encodeURIComponent(PERFIL_ID)}`;
+
+function trabalhando(sim, texto) {
+  BUSY = sim;
+  document.querySelectorAll('[data-trava]').forEach((b) => { b.disabled = sim; });
+  const a = $('ajuda'); if (a) a.textContent = sim ? (texto || a.dataset.padrao) : a.dataset.padrao;
+}
+
+/* ---------- casca: menu, perfil, rotas ---------- */
+function desenharMenu(ativo) {
+  const p = SESSAO.perfis.find((x) => x.id === PERFIL_ID);
+  $('menu').innerHTML = `
+    <div class="marca"><div class="nome" style="font-size:18px;letter-spacing:.2px">ContMia</div></div>
+    <div class="perfil-sel">
+      <div style="display:flex;align-items:center;gap:10px"><img src="/icone.svg" alt="" width="34" height="34" style="border-radius:9px;flex:none">
+        <div style="min-width:0"><div class="nome">${esc(p ? p.tituloCartao : '')}</div><div class="pequeno suave">${esc(p ? p.subCartao : '')}</div></div></div>
+      <select id="perfil-sel" aria-label="Trocar de usuário">${SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('')}</select>
+    </div>
+    ${MENU.map((m) => `<a class="item-menu ${m.id === ativo ? 'ativo' : ''}" href="#/${m.id}">${icone(m.id)}<span>${m.nome}</span>${m.aDefinir ? '<span class="etiqueta">em breve</span>' : ''}</a>`).join('')}`;
+  $('tabbar').innerHTML = ABAS.map((a) => `<a class="aba ${a.id === ativo || (a.id === 'mais' && ['atendimentos','impostos','config','mais'].includes(ativo)) ? 'ativo' : ''}" href="#/${a.id}">${icone(a.id === 'notas' ? 'notas' : a.id)}${a.nome}</a>`).join('');
+  $('perfil-topo').innerHTML = SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('');
+  for (const id of ['perfil-sel', 'perfil-topo']) { const el = $(id); if (el) el.onchange = () => trocarPerfil(el.value); }
+}
+
+async function trocarPerfil(id) {
+  PERFIL_ID = id; try { localStorage.setItem('perfil', id); } catch (e) {}
+  LOTE = null; MODO = 'mensal';
+  await carregarPerfil(); rotear();
+}
+
+async function carregarPerfil() {
+  P = await api(`/api/perfil?${q()}`);
+  const chip = $('chip-cert');
+  if (P.certificado) {
+    chip.hidden = false;
+    chip.innerHTML = P.certificado.ok
+      ? `<span class="ponto"></span><span>Certificado válido até ${new Date(P.certificado.validoAte).toLocaleDateString('pt-BR')}</span>`
+      : `<span class="ponto ruim"></span><span>Certificado: ${esc(P.certificado.motivo)}</span>`;
+  } else { chip.hidden = true; }
+  EMPRESAS = P.clientes.filter((c) => c.ativo).map((c) => ({ ...c, valorNum: c.valor, valorTxt: brl(c.valor), ligado: true }));
+}
+
+const PAGINAS = {};
+function rotear() {
+  if (!SESSAO) return;
+  const [raiz, sub] = (location.hash || '#/notas').replace('#/', '').split('/');
+  const pagina = PAGINAS[raiz] ? raiz : 'notas';
+  desenharMenu(pagina);
+  const nomes = { inicio:'Início', notas:'Notas fiscais', clientes:'Clientes', cobrancas:'Cobranças', atendimentos:'Atendimentos', impostos:'Impostos', config:'Configurações', mais:'Mais' };
+  $('migalha').textContent = nomes[pagina] || '';
+  document.title = `${nomes[pagina] || 'App'} · ContMia`;
+  PAGINAS[pagina](sub).catch((e) => { $('conteudo').innerHTML = `<div class="faixa prod">${esc(e.message)}</div>`; });
+}
+
+/* ---------- início ---------- */
+PAGINAS.inicio = async () => {
+  const j = await api(`/api/inicio?${q()}`);
+  const [ano, mes] = j.competencia.split('-').map(Number);
+  const feitas = j.clientes.filter((c) => c.emitida).length;
+  const p = SESSAO.perfis.find((x) => x.id === PERFIL_ID);
+  $('conteudo').innerHTML = `
+    <div><h1>Olá, ${esc(p.nome)}</h1><p class="suave">${esc(p.razaoSocial)}</p></div>
+    ${SESSAO.simulado ? '<div class="faixa sim"><strong>Modo simulado.</strong> Nada é assinado nem enviado.</div>' : ''}
+    <section class="cartao">
+      <div class="linha"><div><h2>${MESES[mes - 1]} de ${ano}</h2><p class="suave">${j.clientes.length === 0 ? 'Nenhum cliente cadastrado ainda.' : `${feitas} de ${j.clientes.length} notas emitidas`}</p></div>
+        <a class="botao" style="display:inline-flex;align-items:center;text-decoration:none" href="#/notas">${feitas === j.clientes.length && j.clientes.length > 0 ? 'Ver notas' : 'Emitir notas do mês'}</a></div>
+      <div class="lista">${j.clientes.map((c) => `<div class="item"><div class="meio"><div class="nome">${esc(c.nome)}</div><div class="suave pequeno">R$ ${brl(c.valor)}</div></div>
+        <span class="${c.emitida ? 'estado ok' : 'estado aviso'}" style="flex:none;padding:0">${c.emitida ? `Emitida${c.nNFSe ? ` (nº ${esc(c.nNFSe)})` : ''}` : 'A emitir'}</span></div>`).join('') || '<div class="vazio">Cadastre seus clientes em <a href="#/clientes">Clientes</a>.</div>'}</div>
+    </section>`;
+};
+
+/* ---------- notas fiscais: emitir (mensal / avulsa) e emitidas ---------- */
+PAGINAS.notas = async (sub) => {
+  if (sub === 'emitidas') return desenharEmitidas();
+  const govbr = P.perfil.emissao.metodo === 'govbr';
+  const agora = new Date();
+  $('conteudo').innerHTML = `
+    <div class="linha"><div><h1>Emitir notas</h1><p class="suave" id="sub-notas"></p></div>
+      <div class="grupo" style="flex:0 1 auto"><div class="segmento" role="tablist"><button class="ativo" data-aba="emitir" role="tab">Emitir</button><button data-aba="emitidas" role="tab">Emitidas</button></div></div></div>
+    <div class="segmento" id="modos" role="tablist"><button data-modo="mensal" role="tab">Mensal</button><button data-modo="avulsa" role="tab">Avulsa</button></div>
+    ${SESSAO.simulado ? '<div class="faixa sim"><strong>Modo simulado.</strong> Nada é assinado nem enviado: serve só para testar a tela.</div>' : ''}
+    <section class="cartao" id="painel-mensal">
+      <div class="linha"><div><h2>Notas do mês</h2><p class="suave">Mês e ano já vêm com o atual. É só gerar e emitir.</p></div>
+        <div class="grupo"><label>Mês<select id="mes"></select></label><label>Ano<select id="ano"></select></label>
+          ${govbr ? '' : '<label>Ambiente<select id="ambiente"><option value="treino">Treino</option><option value="producao">Produção</option></select></label>'}</div></div>
+      <div class="faixa treino" id="faixa-amb"></div>
+      <div class="lista" id="lista"></div>
+      <div class="linha"><div class="suave"><div><span class="total" id="total">R$ 0,00</span> · <span id="qtd">0</span> notas</div><div id="datas"></div></div>
+        <div class="grupo"><button class="botao" id="gerar" data-trava>Gerar notas</button><button class="botao" id="emitir" data-trava hidden>Emitir notas</button></div></div>
+      <p class="suave pequeno" id="ajuda"></p>
+      <div class="resultado" id="resultado" hidden><div class="nome" id="res-titulo"></div><div id="res-corpo"></div>
+        <div class="grupo"><button class="botao sec perigo" id="descartar" data-trava hidden>Descartar notas geradas</button><button class="botao sec" id="copiar-boletos">Copiar dados dos boletos</button>${govbr ? '' : '<button class="botao sec" id="verificar" data-trava>Verificar envios incertos</button>'}</div></div>
+    </section>
+    <section class="cartao" id="painel-avulsa" hidden>
+      <div><h2>Nota avulsa</h2><p class="suave">Para pessoa física ou outra empresa. O serviço é o seu serviço padrão, e o ISS nunca é retido.</p></div>
+      ${govbr ? '' : '<label style="max-width:280px">Ambiente<select id="ambiente-av"><option value="treino">Treino</option><option value="producao">Produção</option></select></label>'}
+      <div class="grade">
+        <label>CPF ou CNPJ<input id="m-doc" inputmode="numeric" placeholder="Só números"></label>
+        <label class="l2">Nome ou razão social<input id="m-nome"></label>
+        <label>E-mail (opcional)<input id="m-email" type="email"></label>
+        <label>Valor (R$)<input id="m-valor" inputmode="decimal" placeholder="0,00" style="text-align:right"></label>
+        <label class="l3">Descrição do serviço<input id="m-desc"></label>
+      </div>
+      <details><summary class="suave">Endereço do tomador (opcional: todos os campos ou nenhum)</summary>
+        <div class="grade" style="margin-top:12px"><label>CEP<input id="m-cep" inputmode="numeric"></label><label>Logradouro<input id="m-logr"></label><label>Número<input id="m-num"></label>
+          <label>Bairro<input id="m-bairro"></label><label>Código IBGE do município<input id="m-ibge" inputmode="numeric" placeholder="Ex.: 3506003"></label><label>UF<input id="m-uf" maxlength="2"></label></div></details>
+      <div class="linha"><span class="suave pequeno">Serviço ${esc(P.perfil.servico.atividade)} · ISS não retido · IBS/CBS preenchido</span><button class="botao" id="gerar-avulsa" data-trava>Gerar nota avulsa</button></div>
+      <div class="resultado" id="res-avulsa" hidden></div>
+    </section>`;
+  $('sub-notas').textContent = govbr ? 'O app prepara a nota; você emite no portal com o seu login gov.br.' : '';
+  $('m-desc').value = P.perfil.servico.descricao;
+  $('mes').innerHTML = MESES.map((m, i) => `<option value="${i + 1}" ${i + 1 === P.mes ? 'selected' : ''}>${m}</option>`).join('');
+  $('ano').innerHTML = [P.ano, P.ano + 1].map((a) => `<option>${a}</option>`).join('');
+  $('ajuda').dataset.padrao = govbr ? 'Prepara cada nota com a ficha e os dados dos boletos. Você emite no portal e registra o número aqui.' : '1) Gerar notas: monta e confere cada nota, sem pedir PIN, para você revisar na tela. 2) Emitir notas: assina com o seu certificado (o Windows pede o PIN uma vez) e envia.';
+  $('ajuda').textContent = $('ajuda').dataset.padrao;
+  document.querySelectorAll('[data-aba]').forEach((b) => b.onclick = () => { if (b.dataset.aba === 'emitidas') location.hash = '#/notas/emitidas'; });
+  document.querySelectorAll('[data-modo]').forEach((b) => b.onclick = () => { MODO = b.dataset.modo; aplicarModo(); });
+  if ($('ambiente')) $('ambiente').onchange = () => { LOTE = null; desenharAmbiente(); desenharLista(); resetarGerar(); };
+  for (const id of ['mes', 'ano']) $(id).onchange = () => { LOTE = null; desenharLista(); resetarGerar(); };
+  $('gerar').onclick = () => gerar(null);
+  $('emitir').onclick = () => emitir();
+  $('gerar-avulsa').onclick = gerarAvulsa;
+  $('copiar-boletos').onclick = copiarBoletos;
+  $('descartar').onclick = descartar;
+  if ($('verificar')) $('verificar').onclick = verificar;
+  aplicarModo(); desenharAmbiente(); desenharLista();
+};
+
+function resetarGerar() {
+  const g = $('gerar'); if (!g) return;
+  g.className = 'botao'; g.textContent = 'Gerar notas';
+  $('emitir').hidden = true; $('resultado').hidden = true; $('descartar').hidden = true;
+}
+
+async function descartar() {
+  if (!LOTE) return;
+  if (!confirm('Descartar as notas geradas? Nada foi emitido e nenhum número de nota é gasto: pode gerar de novo quando quiser.')) return;
+  trabalhando(true);
+  try { await api('/api/descartar', { perfil: PERFIL_ID, lote: LOTE.id }); LOTE = null; desenharLista(); resetarGerar(); }
+  catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
+function aplicarModo() {
+  document.querySelectorAll('[data-modo]').forEach((b) => b.classList.toggle('ativo', b.dataset.modo === MODO));
+  $('painel-mensal').hidden = MODO !== 'mensal'; $('painel-avulsa').hidden = MODO !== 'avulsa';
+}
+function ambienteAtual() { const el = MODO === 'avulsa' ? $('ambiente-av') : $('ambiente'); return el ? el.value : 'producao'; }
+function desenharAmbiente() {
+  const f = $('faixa-amb'); if (!f) return;
+  const govbr = P.perfil.emissao.metodo === 'govbr';
+  if (govbr) { f.className = 'faixa info'; f.innerHTML = '<strong>Emissão pelo portal:</strong> o app prepara os dados; você emite no <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener">Emissor Nacional</a> com o seu login gov.br.'; return; }
+  const prod = $('ambiente').value === 'producao';
+  f.className = 'faixa ' + (prod ? 'prod' : 'treino');
+  f.innerHTML = prod ? '<strong>Produção:</strong> as notas emitidas aqui têm valor fiscal.' : '<strong>Treino:</strong> notas de teste, sem valor fiscal.';
+}
+function desenharLista() {
+  const box = $('lista');
+  if (EMPRESAS.length === 0) { box.innerHTML = '<div class="vazio">Nenhum cliente cadastrado. Cadastre em <a href="#/clientes">Clientes</a> ou use a nota Avulsa.</div>'; atualizarTotal(); return; }
+  box.innerHTML = EMPRESAS.map((e) => {
+    const it = LOTE && LOTE.itens.find((i) => i.modeloId === e.id);
+    return `<div class="item ${e.ligado ? '' : 'fora'}">
+      <button class="caixa ${e.ligado ? 'on' : ''}" aria-label="Incluir ${esc(e.nome)}" data-id="${e.id}">${e.ligado ? '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7"/></svg>' : ''}</button>
+      <div class="meio"><div class="nome">${esc(e.nome)}</div><div class="suave pequeno">${esc(e.cidade)} · ISS não retido</div></div>
+      <label class="valor">R$ <input value="${esc(e.valorTxt)}" data-valor="${e.id}" inputmode="decimal" aria-label="Valor de ${esc(e.nome)}"></label>
+      ${it ? estadoItem(it) : ''}</div>`;
+  }).join('');
+  box.querySelectorAll('.caixa').forEach((b) => b.onclick = () => { const e = EMPRESAS.find((x) => x.id === b.dataset.id); e.ligado = !e.ligado; LOTE = null; desenharLista(); resetarGerar(); });
+  box.querySelectorAll('input[data-valor]').forEach((i) => i.oninput = () => { const e = EMPRESAS.find((x) => x.id === i.dataset.valor); e.valorTxt = i.value; e.valorNum = num(i.value); atualizarTotal(); });
+  box.querySelectorAll('[data-ficha]').forEach((a) => a.onclick = () => verFicha(a.dataset.ficha));
+  box.querySelectorAll('[data-registrar]').forEach((b) => b.onclick = () => registrarPortal(b.dataset.registrar));
+  box.querySelectorAll('[data-portal]').forEach((a) => a.onclick = () => jaEmitidaNoPortal(a.dataset.portal));
+  atualizarTotal();
+}
+function atualizarTotal() {
+  let total = 0, qtd = 0; for (const e of EMPRESAS) if (e.ligado && Number.isFinite(e.valorNum)) { total += e.valorNum; qtd += 1; }
+  $('total').textContent = 'R$ ' + brl(total); $('qtd').textContent = qtd;
+  $('datas').textContent = `Emissão e competência: ${P.hoje.split('-').reverse().join('/')}`;
+}
+function estadoItem(i) {
+  const govbr = P.perfil.emissao.metodo === 'govbr';
+  if (i.situacao === 'pronta') {
+    const extra = govbr
+      ? `<a data-ficha="${i.modeloId}">Conferir nota</a><input placeholder="Nº da nota" data-num="${i.modeloId}" inputmode="numeric" aria-label="Número da NFS-e emitida"><button class="botao sec pequeno" data-registrar="${i.modeloId}" data-trava>Registrar nota emitida</button>`
+      : `<a data-ficha="${i.modeloId}">Conferir nota</a><a data-portal="${i.modeloId}">Já emitida no portal</a>`;
+    const rotulo = govbr ? 'Pronta para emitir no portal' : 'Pronta para conferir: dados válidos no esquema oficial. Ainda não foi emitida.';
+    return `<div class="estado ok"><span>${rotulo}</span>${extra}</div>`;
+  }
+  if (i.situacao === 'ja-emitida') return `<div class="estado aviso"><span>${esc(i.motivo)}</span></div>`;
+  return `<div class="estado erro"><span>${esc(i.motivo || 'Não foi possível preparar esta nota.')}</span></div>`;
+}
+
+async function gerar(manual) {
+  const itens = manual ? [] : EMPRESAS.filter((e) => e.ligado).map((e) => ({ id: e.id, valor: e.valorNum }));
+  if (!manual) {
+    if (itens.length === 0) return alert('Marque ao menos um cliente.');
+    if (itens.some((i) => !(i.valor > 0))) return alert('Confira os valores: precisam ser maiores que zero.');
+  }
+  trabalhando(true, 'Gerando e conferindo as notas…');
+  try {
+    const j = await api('/api/gerar', { perfil: PERFIL_ID, ambiente: ambienteAtual(), ano: Number($('ano').value), mes: Number($('mes').value), itens, ...(manual ? { manual } : {}) });
+    LOTE = j.lote;
+    if (manual) { mostrarAvulsa(); return; }
+    desenharLista();
+    const prontas = LOTE.itens.filter((i) => i.situacao === 'pronta').length;
+    const govbr = P.perfil.emissao.metodo === 'govbr';
+    $('emitir').hidden = govbr || prontas === 0;
+    $('descartar').hidden = govbr || prontas === 0;
+    if (!$('emitir').hidden) { $('gerar').className = 'botao sec'; $('gerar').textContent = 'Gerar de novo'; }
+    $('resultado').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('res-titulo').textContent = prontas > 0 ? `${prontas} nota(s) pronta(s) para conferir` : 'Nenhuma nota ficou pronta';
+    $('res-corpo').innerHTML = `<p class="suave">${prontas === 0 ? 'Veja o motivo em cada linha acima.' : govbr ? 'Abra a ficha de cada nota, emita no portal e registre o número aqui.' : 'Próximo passo: clique em Conferir nota em cada linha acima para ver os dados. Estando tudo certo, clique em Emitir notas; o Windows pede o PIN e a nota é emitida.'}</p>`;
+    $('resultado').hidden = false;
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
+function mostrarAvulsa() {
+  const i = LOTE.itens[0]; const box = $('res-avulsa'); box.hidden = false;
+  const govbr = P.perfil.emissao.metodo === 'govbr';
+  box.innerHTML = `<div class="nome">${esc(i.razaoSocial)} · R$ ${brl(i.valor)}</div>${estadoItem(i).replace('class="estado', 'class="estado" style="padding-left:0" data-x="')}
+    ${i.situacao === 'pronta' && !govbr ? '<div class="grupo"><button class="botao" id="emitir-avulsa" data-trava>Emitir nota</button></div>' : ''}
+    <div id="res-avulsa-final"></div>`;
+  box.querySelectorAll('[data-ficha]').forEach((a) => a.onclick = () => verFicha(a.dataset.ficha));
+  box.querySelectorAll('[data-registrar]').forEach((b) => b.onclick = () => registrarPortal(b.dataset.registrar));
+  if ($('emitir-avulsa')) $('emitir-avulsa').onclick = () => emitir(true);
+}
+
+async function gerarAvulsa() {
+  const m = { cpfCnpj: $('m-doc').value, razaoSocial: $('m-nome').value, email: $('m-email').value, valor: num($('m-valor').value), descricao: $('m-desc').value };
+  if (!(m.valor > 0)) return alert('Informe o valor da nota.');
+  const end = { cep: $('m-cep').value, endereco: $('m-logr').value, numero: $('m-num').value, bairro: $('m-bairro').value, codigoMunicipio: Number($('m-ibge').value), uf: $('m-uf').value.toUpperCase() };
+  const algum = Object.values(end).some((v) => v && v !== 0), todos = end.cep && end.endereco && end.numero && end.bairro && end.codigoMunicipio && end.uf;
+  if (algum && !todos) return alert('Endereço: preencha todos os campos ou deixe todos em branco.');
+  if (algum) m.endereco = end;
+  gerar(m);
+}
+
+async function emitir(avulsa) {
+  trabalhando(true, 'Aguardando o PIN do token no Windows (digite uma vez; pode levar até 10 minutos). Depois disso as notas são assinadas e enviadas. Não feche esta página.');
+  try {
+    const j = await api('/api/emitir', { perfil: PERFIL_ID, lote: LOTE.id });
+    const html = linhasResultado(j.resultados);
+    if (avulsa) { $('res-avulsa-final').innerHTML = html; if ($('emitir-avulsa')) $('emitir-avulsa').hidden = true; }
+    else { $('res-titulo').textContent = 'Resultado do envio'; $('res-corpo').innerHTML = html; $('resultado').hidden = false; $('emitir').hidden = true; $('descartar').hidden = true; }
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+function linhasResultado(rs) {
+  return rs.map((r) => {
+    if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
+    if (r.situacao === 'rejeitada') return `<div class="estado erro" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Rejeitada: ${esc((r.erros || []).join(' | '))}</span></div>`;
+    if (r.situacao === 'incerta') return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Sem confirmação (${esc(r.motivo || '')}). Não emita de novo: use Verificar envios incertos.</span></div>`;
+    return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Não enviada: ${esc(r.motivo || '')}</span></div>`;
+  }).join('');
+}
+
+async function jaEmitidaNoPortal(id) {
+  const numero = (prompt('Esta nota já foi emitida pelo portal? Digite o número da NFS-e que o portal mostrou. O app passa a tratá-la como emitida e não emite de novo.') || '').trim();
+  if (!numero) return;
+  trabalhando(true);
+  try {
+    await api('/api/portal/registrar', { perfil: PERFIL_ID, lote: LOTE.id, item: id, numero });
+    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.motivo = `Emitida no portal (NFS-e ${numero}).`;
+    LOTE = null; desenharLista(); resetarGerar();
+    alert('Registrada. Gere as notas de novo para os números seguirem em ordem.');
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
+async function registrarPortal(id) {
+  const campo = document.querySelector(`[data-num="${id}"]`); const numero = campo ? campo.value.trim() : '';
+  if (!numero) return alert('Digite o número da NFS-e que o portal mostrou.');
+  trabalhando(true);
+  try {
+    await api('/api/portal/registrar', { perfil: PERFIL_ID, lote: LOTE.id, item: id, numero });
+    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.motivo = `Emitida no portal (NFS-e ${numero}).`;
+    if (MODO === 'avulsa') mostrarAvulsa(); else desenharLista();
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
+async function verificar() {
+  trabalhando(true, 'Consultando o Sistema Nacional…');
+  try {
+    const j = await api('/api/verificar', { perfil: PERFIL_ID, ambiente: ambienteAtual() });
+    $('res-titulo').textContent = 'Verificação de envios incertos';
+    $('res-corpo').innerHTML = j.resultados.length ? j.resultados.map((r) => `<div class="estado ${r.situacao === 'gerada' ? 'ok' : 'aviso'}" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>${esc(r.situacao)} ${esc((r.erros || [r.motivo || ''])[0] || '')}</span></div>`).join('') : '<p class="suave">Nenhum envio incerto.</p>';
+    $('resultado').hidden = false;
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
+async function copiarBoletos() {
+  if (!LOTE) return alert('Gere as notas primeiro.');
+  await navigator.clipboard.writeText(await (await fetch(`/api/boletos?${q()}&lote=${LOTE.id}`)).text());
+  const b = $('copiar-boletos'); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar dados dos boletos'; }, 1800);
+}
+
+async function verFicha(id) {
+  const t = await (await fetch(`/api/ficha?${q()}&lote=${LOTE.id}&item=${encodeURIComponent(id)}`)).text();
+  const it = LOTE.itens.find((x) => x.modeloId === id);
+  abrirDialogo(`<h3>Conferir nota</h3><p class="suave" style="margin:4px 0 0">${esc(it ? it.razaoSocial : '')} · R$ ${it ? brl(it.valor) : ''}${it && it.vencimento ? ` · boleto vence em ${esc(String(it.vencimento).split('-').reverse().join('/'))}` : ''}</p><pre id="ficha-texto">${esc(t)}</pre><div class="grupo"><button class="botao sec" id="ficha-copiar">Copiar dados</button><button class="botao sec" data-fechar>Fechar</button></div>`);
+  $('ficha-copiar').onclick = () => navigator.clipboard.writeText(t);
+}
+
+async function desenharEmitidas() {
+  const j = await api(`/api/notas?${q()}`);
+  $('conteudo').innerHTML = `
+    <div class="linha"><div><h1>Notas emitidas</h1><p class="suave">As notas deste usuário, emitidas pelo app ou registradas do portal.</p></div>
+      <div class="segmento"><button data-aba="emitir">Emitir</button><button class="ativo">Notas emitidas</button></div></div>
+    <section class="cartao"><div class="lista">${j.notas.map((n) => `<div class="cliente"><div class="meio" style="flex:1 1 220px"><div class="nome">${esc(n.cliente || n.modeloId)}</div>
+        <div class="suave pequeno">${esc(n.competencia)} · ${n.ambiente === 'producao' ? 'Produção' : 'Treino'} · ${n.origem === 'portal' ? 'emitida no portal' : 'emitida pelo app'}</div></div>
+        <div style="text-align:right"><div class="nome">NFS-e nº ${esc(n.nNFSe || '?')}</div><div class="suave pequeno">${n.valor !== undefined ? 'R$ ' + brl(n.valor) : ''}</div></div></div>`).join('') || '<div class="vazio">Nenhuma nota emitida ainda.</div>'}</div></section>`;
+  document.querySelectorAll('[data-aba]').forEach((b) => b.onclick = () => { location.hash = '#/notas'; });
+}
+
+/* ---------- clientes ---------- */
+PAGINAS.clientes = async () => {
+  await carregarPerfil();
+  $('conteudo').innerHTML = `
+    <div class="linha"><div><h1>Clientes</h1><p class="suave">As empresas e pessoas para quem você emite todo mês. Quem está ativo aparece em Emitir notas, no modo Mensal.</p></div>
+      <button class="botao" id="novo-cliente">Adicionar cliente</button></div>
+    <section class="cartao"><div class="lista">${P.clientes.map((c) => `<div class="cliente"><div class="meio" style="flex:1 1 240px"><div class="nome">${esc(c.nome)}</div>
+        <div class="suave pequeno">${esc(c.cpfCnpj)} · ${esc(c.cidade)} · R$ ${brl(c.valor)} por mês${c.ativo ? '' : ' · inativo'}</div></div>
+        <div class="grupo"><button class="botao sec pequeno" data-editar="${c.id}">Editar</button><button class="botao sec pequeno perigo" data-remover="${c.id}">Remover</button></div></div>`).join('') || '<div class="vazio">Nenhum cliente ainda.</div>'}</div></section>`;
+  $('novo-cliente').onclick = () => formCliente(null);
+  document.querySelectorAll('[data-editar]').forEach((b) => b.onclick = () => formCliente(P.clientes.find((c) => c.id === b.dataset.editar)));
+  document.querySelectorAll('[data-remover]').forEach((b) => b.onclick = async () => {
+    const c = P.clientes.find((x) => x.id === b.dataset.remover);
+    if (!confirm(`Remover ${c.nome} do cadastro? As notas já emitidas continuam no histórico.`)) return;
+    try { await api('/api/clientes/remover', { perfil: PERFIL_ID, id: c.id }); rotear(); } catch (e) { alert(e.message); }
+  });
+};
+function formCliente(c) {
+  const e = (c && c.endereco) || {};
+  abrirDialogo(`<h3>${c ? 'Editar cliente' : 'Novo cliente'}</h3>
+    <div class="grade" style="margin-top:14px">
+      <label class="l2">Nome ou razão social<input id="c-nome" value="${esc(c ? c.nome : '')}"></label><label>CPF ou CNPJ<input id="c-doc" inputmode="numeric" value="${esc(c ? c.cpfCnpj : '')}"></label>
+      <label>E-mail<input id="c-email" type="email" value="${esc(c ? c.email : '')}"></label><label>Valor mensal (R$)<input id="c-valor" inputmode="decimal" style="text-align:right" value="${c ? brl(c.valor) : ''}"></label>
+      <label>Situação<select id="c-ativo"><option value="1" ${!c || c.ativo ? 'selected' : ''}>Ativo (entra no mensal)</option><option value="0" ${c && !c.ativo ? 'selected' : ''}>Inativo</option></select></label>
+      <label class="l3">Descrição do serviço (vai na nota)<input id="c-desc" value="${esc(c ? c.descricao : P.perfil.servico.descricao)}"></label>
+      <label>CEP<input id="c-cep" inputmode="numeric" value="${esc(e.cep || '')}"></label><label>Logradouro<input id="c-logr" value="${esc(e.endereco || '')}"></label><label>Número<input id="c-num" value="${esc(e.numero || '')}"></label>
+      <label>Bairro<input id="c-bairro" value="${esc(e.bairro || '')}"></label><label>Código IBGE do município<input id="c-ibge" inputmode="numeric" value="${esc(e.codigoMunicipio || '')}"></label><label>UF<input id="c-uf" maxlength="2" value="${esc(e.uf || '')}"></label>
+    </div>
+    <p class="suave pequeno" style="margin-top:10px">Endereço: preencha todos os campos ou nenhum. Bauru/SP = 3506003 · Piratininga/SP = 3539400.</p>
+    <div class="grupo" style="margin-top:16px"><button class="botao" id="c-salvar" style="height:44px">Salvar</button><button class="botao sec" data-fechar>Cancelar</button></div>`);
+  $('c-salvar').onclick = async () => {
+    const end = { cep: $('c-cep').value, endereco: $('c-logr').value, numero: $('c-num').value, bairro: $('c-bairro').value, codigoMunicipio: Number($('c-ibge').value), uf: $('c-uf').value.toUpperCase() };
+    const algum = Object.values(end).some((v) => v && v !== 0), todos = end.cep && end.endereco && end.numero && end.bairro && end.codigoMunicipio && end.uf;
+    if (algum && !todos) return alert('Endereço: preencha todos os campos ou deixe todos em branco.');
+    const cliente = { ...(c ? { id: c.id } : {}), nome: $('c-nome').value, cpfCnpj: $('c-doc').value, email: $('c-email').value, valor: num($('c-valor').value), descricao: $('c-desc').value, ativo: $('c-ativo').value === '1', ...(algum ? { endereco: end } : {}) };
+    try { await api('/api/clientes', { perfil: PERFIL_ID, cliente }); $('dlg').close(); rotear(); } catch (err) { alert(err.message); }
+  };
+}
+
+/* ---------- cobranças ---------- */
+PAGINAS.cobrancas = async () => {
+  const j = await api(`/api/cobrancas?${q()}`);
+  $('conteudo').innerHTML = `<div><h1>Cobranças</h1><p class="suave">Os dados para lançar os boletos, da última geração de notas.</p></div>
+    <section class="cartao">${j.lote ? `<div class="linha"><h2>Competência ${esc(j.lote.competencia)}</h2><button class="botao sec" id="copiar-b">Copiar tudo</button></div><pre>${esc(j.lote.boletos)}</pre>` : '<div class="vazio">Gere as notas do mês em Notas fiscais para ver aqui os dados dos boletos.</div>'}
+      <p class="suave pequeno">Em breve: acompanhar o que foi pago e lembrar os vencimentos.</p></section>`;
+  if ($('copiar-b')) $('copiar-b').onclick = async () => { await navigator.clipboard.writeText(j.lote.boletos); $('copiar-b').textContent = 'Copiado'; };
+};
+
+/* ---------- em breve / mais ---------- */
+const emBreve = (titulo, texto) => async () => { $('conteudo').innerHTML = `<div><h1>${titulo}</h1></div><section class="cartao"><div class="vazio"><p class="nome">Em breve</p><p class="suave">${texto}</p></div></section>`; };
+PAGINAS.atendimentos = emBreve('Atendimentos', 'Esta área ainda está sendo definida. Diga o que você precisa aqui: chamados dos clientes, horas prestadas, ou o caminho do pedido até a cobrança.');
+PAGINAS.impostos = emBreve('Impostos', 'Faturamento do mês e lembrete do DAS.');
+PAGINAS.mais = async () => {
+  $('conteudo').innerHTML = `<div><h1>Mais</h1></div><section class="cartao"><div class="lista">${[['atendimentos','Atendimentos','em breve'],['impostos','Impostos','em breve'],['config','Configurações','']].map(([id, n, e]) => `<a class="item-menu" style="height:52px" href="#/${id}">${icone(id)}<span>${n}</span>${e ? `<span class="etiqueta">${e}</span>` : ''}</a>`).join('')}</div>
+    <label>Trocar de usuário<select id="perfil-mais">${SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('')}</select></label></section>`;
+  $('perfil-mais').onchange = (e) => trocarPerfil(e.target.value);
+};
+
+/* ---------- configurações: minha empresa e usuários ---------- */
+PAGINAS.config = async () => {
+  await carregarPerfil();
+  const p = P.perfil, em = p.empresa, sv = p.servico, simples = em.regime === 'simples';
+  $('conteudo').innerHTML = `
+    <div class="linha"><div><h1>Configurações</h1><p class="suave">Minha empresa: ${esc(em.razaoSocial)}</p></div><button class="botao sec" id="novo-usuario">Adicionar usuário</button></div>
+    ${SESSAO.simulado ? '<div class="faixa sim"><strong>Modo simulado.</strong> Nada é assinado nem enviado.</div>' : ''}
+    <section class="cartao"><h2>1. Empresa</h2>${camposEmpresa('e', { nome: p.nome, cnpj: em.cnpj, razao: em.razaoSocial, fantasia: em.nomeFantasia || '', regime: em.regime, metodo: p.emissao.metodo, ibge: em.codigoMunicipio, municipio: em.municipio, fone: em.fone || '', email: em.email || '' }, true)}</section>
+    <section class="cartao"><h2>2. Serviço padrão</h2>${camposServico('s', { atividade: sv.atividade, item: sv.itemListaServico, descricao: sv.descricao, nbs: sv.nbs, indop: sv.codigoIndicadorOperacao, cst: sv.cst, classTrib: sv.classificacaoTributaria, aliq: sv.aliquota, fed: sv.cargaTributaria ? sv.cargaTributaria.federal : 0, est: sv.cargaTributaria ? sv.cargaTributaria.estadual : 0, mun: sv.cargaTributaria ? sv.cargaTributaria.municipal : 0, dias: p.diasParaVencer }, simples)}</section>
+    <div class="grupo" style="justify-content:flex-end"><button class="botao" id="salvar-perfil">Salvar configurações</button></div>
+    <section class="cartao"><h2>Usuários neste computador</h2><div class="lista">${SESSAO.perfis.map((x) => `<div class="cliente"><div class="meio" style="flex:1 1 220px"><div class="nome">${esc(x.nome)}</div><div class="suave pequeno">${esc(x.razaoSocial)} · ${x.regime === 'mei' ? 'MEI' : 'Simples Nacional'} · emite ${x.metodo === 'govbr' ? 'pelo portal (gov.br)' : 'com certificado digital'}</div></div>${x.id === PERFIL_ID ? '<span class="etiqueta">atual</span>' : `<button class="botao sec pequeno" data-usar="${x.id}">Entrar como ${esc(x.nome)}</button>`}</div>`).join('')}</div></section>`;
+  document.querySelectorAll('[data-usar]').forEach((b) => b.onclick = () => trocarPerfil(b.dataset.usar));
+  $('novo-usuario').onclick = formUsuario;
+  $('salvar-perfil').onclick = async () => {
+    try {
+      await api('/api/perfil', { id: PERFIL_ID, perfil: lerPerfil('e', 's') });
+      SESSAO = await api('/api/sessao'); await carregarPerfil(); alert('Configurações salvas.'); rotear();
+    } catch (e) { alert(e.message); }
+  };
+};
+
+function camposEmpresa(k, v, edicao) {
+  return `<div class="grade">
+    <label>Nome do usuário<input id="${k}-nome" value="${esc(v.nome)}"></label><label>CNPJ<input id="${k}-cnpj" inputmode="numeric" value="${esc(v.cnpj)}" ${edicao ? 'readonly title="O CNPJ não muda depois de cadastrado"' : ''}></label>
+    <label>Nome empresarial<input id="${k}-razao" value="${esc(v.razao)}"></label>
+    <label>Nome fantasia (opcional)<input id="${k}-fantasia" value="${esc(v.fantasia)}"></label>
+    <label>Regime<select id="${k}-regime"><option value="simples" ${v.regime === 'simples' ? 'selected' : ''}>Simples Nacional (ME/EPP)</option><option value="mei" ${v.regime === 'mei' ? 'selected' : ''}>MEI</option></select></label>
+    <label>Como emite<select id="${k}-metodo"><option value="certificado" ${v.metodo === 'certificado' ? 'selected' : ''}>Certificado digital (o app assina e envia)</option><option value="govbr" ${v.metodo === 'govbr' ? 'selected' : ''}>Conta gov.br (o app prepara, você emite no portal)</option></select></label>
+    <label>Município<input id="${k}-municipio" value="${esc(v.municipio)}" placeholder="Piratininga/SP"></label><label>Código IBGE do município<input id="${k}-ibge" inputmode="numeric" value="${esc(v.ibge)}"></label>
+    <label>Telefone (opcional)<input id="${k}-fone" value="${esc(v.fone)}"></label><label class="l2">E-mail (opcional)<input id="${k}-email" type="email" value="${esc(v.email)}"></label></div>
+    <p class="suave pequeno">MEI não tem a escolha "certificado": a emissão pelo app com certificado de MEI ainda não foi verificada.</p>`;
+}
+function camposServico(k, v, simples) {
+  return `<div class="grade">
+    <label>Código de tributação nacional (6 dígitos)<input id="${k}-atividade" inputmode="numeric" value="${esc(v.atividade)}"></label><label>Item da lista (LC 116)<input id="${k}-item" value="${esc(v.item)}"></label><label>NBS<input id="${k}-nbs" inputmode="numeric" value="${esc(v.nbs)}"></label>
+    <label class="l3">Descrição padrão do serviço<input id="${k}-descricao" value="${esc(v.descricao)}"></label>
+    <label>Indicador da operação (cIndOp)<input id="${k}-indop" value="${esc(v.indop)}"></label><label>Situação tributária (CST)<input id="${k}-cst" value="${esc(v.cst)}"></label><label>Classificação tributária (cClassTrib)<input id="${k}-classtrib" value="${esc(v.classTrib)}"></label>
+    <label>Alíquota do ISS, informativa (%)<input id="${k}-aliq" inputmode="decimal" value="${esc(String(v.aliq).replace('.', ','))}"></label><label>Dias até o vencimento do boleto<input id="${k}-dias" inputmode="numeric" value="${esc(v.dias)}"></label><span></span>
+    ${simples ? `<label>Tributos aprox. federal (%)<input id="${k}-fed" inputmode="decimal" value="${esc(String(v.fed).replace('.', ','))}"></label><label>Estadual (%)<input id="${k}-est" inputmode="decimal" value="${esc(String(v.est).replace('.', ','))}"></label><label>Municipal (%)<input id="${k}-mun" inputmode="decimal" value="${esc(String(v.mun).replace('.', ','))}"></label>` : ''}</div>
+    <p class="suave pequeno">O IBS/CBS (cIndOp, CST e cClassTrib) vai preenchido em toda nota, como o financeiro dos clientes exige.</p>`;
+}
+function lerPerfil(k, s) {
+  const simples = $(`${k}-regime`).value === 'simples';
+  const servico = { atividade: so($(`${s}-atividade`).value), itemListaServico: $(`${s}-item`).value.trim(), descricao: $(`${s}-descricao`).value.trim(), nbs: so($(`${s}-nbs`).value), codigoIndicadorOperacao: $(`${s}-indop`).value.trim(), cst: $(`${s}-cst`).value.trim(), classificacaoTributaria: $(`${s}-classtrib`).value.trim(), aliquota: num($(`${s}-aliq`).value) || 0 };
+  if (simples && $(`${s}-fed`)) servico.cargaTributaria = { federal: num($(`${s}-fed`).value) || 0, estadual: num($(`${s}-est`).value) || 0, municipal: num($(`${s}-mun`).value) || 0 };
+  return {
+    nome: $(`${k}-nome`).value.trim(),
+    empresa: { cnpj: so($(`${k}-cnpj`).value), razaoSocial: $(`${k}-razao`).value.trim(), ...($(`${k}-fantasia`).value.trim() ? { nomeFantasia: $(`${k}-fantasia`).value.trim() } : {}), regime: $(`${k}-regime`).value, codigoMunicipio: Number($(`${k}-ibge`).value), municipio: $(`${k}-municipio`).value.trim(), ...($(`${k}-fone`).value.trim() ? { fone: $(`${k}-fone`).value.trim() } : {}), ...($(`${k}-email`).value.trim() ? { email: $(`${k}-email`).value.trim() } : {}) },
+    emissao: { metodo: $(`${k}-metodo`).value },
+    servico, diasParaVencer: Number($(`${s}-dias`).value) || 7,
+  };
+}
+function formUsuario() {
+  abrirDialogo(`<h3>Adicionar usuário</h3><p class="suave" style="margin:6px 0 14px">Cada usuário tem a sua empresa, os seus clientes e o seu histórico, separados dos outros.</p>
+    ${camposEmpresa('n', { nome: '', cnpj: '', razao: '', fantasia: '', regime: 'mei', metodo: 'govbr', ibge: 3539400, municipio: 'Piratininga/SP', fone: '', email: '' }, false)}
+    <h3 style="margin-top:16px">Serviço padrão</h3>${camposServico('ns', { atividade: '', item: '', descricao: '', nbs: '', indop: '100301', cst: '000', classTrib: '000001', aliq: 0, fed: 0, est: 0, mun: 0, dias: 7 }, true)}
+    <div class="grupo" style="margin-top:16px"><button class="botao" id="n-salvar" style="height:44px">Criar usuário</button><button class="botao sec" data-fechar>Cancelar</button></div>`);
+  $('n-regime').onchange = () => { if ($('n-regime').value === 'mei') $('n-metodo').value = 'govbr'; };
+  $('n-salvar').onclick = async () => {
+    try {
+      const perfil = lerPerfil('n', 'ns');
+      const j = await api('/api/perfis', { perfil });
+      SESSAO = await api('/api/sessao'); $('dlg').close(); await trocarPerfil(j.perfil.id);
+    } catch (e) { alert(e.message); }
+  };
+}
+
+/* ---------- diálogo ---------- */
+function abrirDialogo(html) { $('dlg-corpo').innerHTML = html; $('dlg').showModal(); $('dlg-corpo').querySelectorAll('[data-fechar]').forEach((b) => b.onclick = () => $('dlg').close()); }
+
+/* ---------- início do app ---------- */
+async function iniciar() {
+  SESSAO = await api('/api/sessao');
+  if (SESSAO.perfis.length === 0) { $('conteudo').innerHTML = '<div class="faixa prod">Nenhum usuário cadastrado.</div>'; return; }
+  try { PERFIL_ID = localStorage.getItem('perfil'); } catch (e) {}
+  if (!SESSAO.perfis.some((p) => p.id === PERFIL_ID)) PERFIL_ID = SESSAO.perfis[0].id;
+  await carregarPerfil();
+  window.addEventListener('hashchange', rotear);
+  rotear();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+iniciar().catch((e) => { $('conteudo').innerHTML = `<div class="faixa prod">Não foi possível carregar: ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ContMia">
+  <defs><radialGradient id="m" cx="50%" cy="58%" r="55%"><stop offset="0.55" stop-color="#2c1a13"/><stop offset="1" stop-color="#6a4a3a" stop-opacity="0"/></radialGradient></defs>
+  <rect width="512" height="512" rx="112" fill="#1f6b5c"/>
+  <!-- peito/pelagem fofa -->
+  <path d="M92 512 C92 430 130 350 256 330 C382 350 420 430 420 512 Z" fill="#d6b894"/>
+  <path d="M190 512 C196 462 222 426 256 418 C290 426 316 462 322 512 Z" fill="#f0dfc4"/>
+  <!-- orelhas escuras -->
+  <path d="M112 254 L128 92 Q132 82 142 88 L256 160 Z" fill="#2e1c15"/>
+  <path d="M400 254 L384 92 Q380 82 370 88 L256 160 Z" fill="#2e1c15"/>
+  <path d="M146 208 L149 126 L212 166 Z" fill="#6b4a3c"/>
+  <path d="M366 208 L363 126 L300 166 Z" fill="#6b4a3c"/>
+  <!-- cabeca com bochechas peludas -->
+  <path d="M92 292 C92 196 164 148 256 148 C348 148 420 196 420 292 C420 330 404 352 384 362 L366 350 L350 376 L322 358 L298 384 L256 366 L214 384 L190 358 L162 376 L146 350 L128 362 C108 352 92 330 92 292 Z" fill="#d6b894"/>
+  <!-- mascara escura -->
+  <path d="M256 180 C190 186 142 236 154 304 C164 354 212 392 256 392 C300 392 348 354 358 304 C370 236 322 186 256 180 Z" fill="url(#m)"/>
+    <!-- olhos azul-claro -->
+  <path d="M170 276 Q204 246 240 274 Q204 302 170 276 Z" fill="#a8d4ee"/>
+  <path d="M342 276 Q308 246 272 274 Q308 302 342 276 Z" fill="#a8d4ee"/>
+  <ellipse cx="206" cy="275" rx="11" ry="15" fill="#10090a"/>
+  <ellipse cx="306" cy="275" rx="11" ry="15" fill="#10090a"/>
+  <circle cx="210" cy="269" r="4" fill="#fff"/>
+  <circle cx="310" cy="269" r="4" fill="#fff"/>
+  <!-- focinho -->
+  <path d="M240 322 H272 L256 340 Z" fill="#12090a"/>
+  <path d="M256 340 V352 M256 352 Q240 364 226 354 M256 352 Q272 364 286 354" stroke="#0e0707" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <!-- bigodes -->
+  <path d="M168 330 L84 316 M170 344 L88 354 M344 330 L428 316 M342 344 L424 354" stroke="#f4ead6" stroke-width="4" stroke-linecap="round" fill="none"/>
+</svg>

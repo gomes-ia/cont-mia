@@ -1,0 +1,14 @@
+node_modules/
+.env
+saida/
+
+# Certificados NUNCA versionados
+certs/*
+!certs/.gitkeep
+
+# Notas reais contem dados de clientes
+notas/*.json
+!notas/exemplo.json
+
+# Perfis, clientes e estado de emissao (dados pessoais e fiscais)
+dados/

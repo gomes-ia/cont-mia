@@ -1,0 +1,498 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { basename, dirname, join } from 'node:path';
+import { config } from '../config.js';
+import { carregarTodosModelos, modeloSchema, removerModelo, salvarModelo, type Modelo } from '../modelos.js';
+import {
+  carregarPerfil,
+  criarPerfil,
+  idDoNome,
+  listarPerfis,
+  pastaEstadoPerfil,
+  salvarPerfil,
+  type Perfil,
+} from '../perfis.js';
+import { derParaPem, inspecionarWindows, type InfoWindows } from '../assinatura/windows.js';
+import type { AmbienteApi } from '../api/nacional.js';
+import {
+  emitirLote,
+  lerLote,
+  moldeDeModelo,
+  prepararLote,
+  descartarLote,
+  registrarEmitidaNoPortal,
+  verificarIncertas,
+  type Dependencias,
+  type EntradaManual,
+} from '../envio/lote.js';
+import { lerEnvios } from '../envio/estado.js';
+import {
+  assinadorSimulado,
+  criarAssinadorWindows,
+  criarTransporteSimulado,
+  criarTransporteWindows,
+} from '../envio/transporte.js';
+import { nomeDoMunicipio } from '../municipios.js';
+import { documentoValido, soDigitos } from '../validacao.js';
+
+/**
+ * Servidor local do app. Escuta SO em 127.0.0.1, recusa Host/Origin de fora (quem emite nota
+ * fiscal nao pode ser acionado por outra pagina aberta no navegador) e executa uma operacao
+ * por vez (cada uma pode abrir a janela do PIN). Cada pedido diz de qual perfil e.
+ *
+ * uso: npm run painel                 (real: certificado do Windows, API do Sistema Nacional)
+ *      npm run painel -- --simulado   (so para testar a tela: nada e assinado nem enviado)
+ */
+
+const PASTA = dirname(fileURLToPath(import.meta.url));
+const PORTA = Number(process.env.PAINEL_PORTA ?? 5757);
+const ENDERECO = '127.0.0.1';
+const SIMULADO = process.argv.includes('--simulado');
+
+let ocupado = false;
+const cacheCertificado = new Map<string, { em: number; info: InfoWindows | null; erro?: string }>();
+
+const ESTATICOS: Record<string, { arquivo: string; tipo: string }> = {
+  '/manifest.webmanifest': { arquivo: 'manifest.webmanifest', tipo: 'application/manifest+json; charset=utf-8' },
+  '/sw.js': { arquivo: 'sw.js', tipo: 'text/javascript; charset=utf-8' },
+  '/icone.svg': { arquivo: 'icone.svg', tipo: 'image/svg+xml' },
+};
+
+function hostPermitido(req: IncomingMessage): boolean {
+  const host = (req.headers.host ?? '').split(':')[0];
+  return host === '127.0.0.1' || host === 'localhost';
+}
+
+/** Navegadores mandam Origin em POST; se vier, tem que ser o proprio app. */
+function origemPermitida(req: IncomingMessage): boolean {
+  const origem = req.headers.origin;
+  if (origem === undefined) return true;
+  return origem === `http://127.0.0.1:${PORTA}` || origem === `http://localhost:${PORTA}`;
+}
+
+async function certificado(perfil: Perfil): Promise<InfoWindows | null> {
+  if (SIMULADO || process.platform !== 'win32' || perfil.emissao.metodo !== 'certificado') return null;
+  const cache = cacheCertificado.get(perfil.empresa.cnpj);
+  if (cache !== undefined && Date.now() - cache.em < 5 * 60_000) return cache.info;
+  try {
+    const info = await inspecionarWindows({ cnpj: perfil.empresa.cnpj });
+    cacheCertificado.set(perfil.empresa.cnpj, { em: Date.now(), info });
+    return info;
+  } catch (erro) {
+    cacheCertificado.set(perfil.empresa.cnpj, { em: Date.now(), info: null, erro: (erro as Error).message });
+    return null;
+  }
+}
+
+async function dependencias(perfil: Perfil): Promise<Dependencias> {
+  if (SIMULADO) return { assinar: assinadorSimulado, transporte: criarTransporteSimulado() };
+  if (perfil.emissao.metodo !== 'certificado') {
+    // perfis gov.br so preparam: nada e assinado nem enviado
+    return { assinar: assinadorSimulado, transporte: criarTransporteSimulado() };
+  }
+  const info = await certificado(perfil);
+  if (info === null) {
+    throw new Error(
+      cacheCertificado.get(perfil.empresa.cnpj)?.erro ?? 'Certificado da empresa nao encontrado no Windows. Conecte o token e tente de novo.',
+    );
+  }
+  return {
+    assinar: criarAssinadorWindows(info.thumbprint),
+    transporte: criarTransporteWindows(info.thumbprint),
+    certificadoPem: derParaPem(info.pem),
+  };
+}
+
+async function lerCorpo(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const pedacos: Buffer[] = [];
+  let total = 0;
+  for await (const pedaco of req) {
+    total += (pedaco as Buffer).length;
+    if (total > 1_000_000) throw new Error('corpo grande demais');
+    pedacos.push(pedaco as Buffer);
+  }
+  const texto = Buffer.concat(pedacos).toString('utf8');
+  return texto === '' ? {} : (JSON.parse(texto) as Record<string, unknown>);
+}
+
+function json(res: ServerResponse, status: number, corpo: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(corpo));
+}
+
+function texto(res: ServerResponse, conteudo: string): void {
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(conteudo);
+}
+
+const ambienteDe = (valor: unknown): AmbienteApi => (valor === 'producao' ? 'producao' : 'treino');
+const brl = (v: number): string => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Operacoes que mudam coisas: uma por vez. */
+async function exclusivo(res: ServerResponse, tarefa: () => Promise<object>): Promise<void> {
+  if (ocupado) {
+    json(res, 409, { ok: false, mensagem: 'Ja existe uma operacao em andamento (talvez esperando o PIN). Aguarde terminar.' });
+    return;
+  }
+  ocupado = true;
+  try {
+    json(res, 200, { ok: true, ...(await tarefa()) });
+  } catch (erro) {
+    json(res, 400, { ok: false, mensagem: mensagemDe(erro) });
+  } finally {
+    ocupado = false;
+  }
+}
+
+/** Erros do zod viram frases legiveis. */
+function mensagemDe(erro: unknown): string {
+  const e = erro as { issues?: Array<{ path: Array<string | number>; message: string }>; message?: string };
+  if (Array.isArray(e.issues)) return e.issues.map((p) => `${p.path.join('.') || 'dados'}: ${p.message}`).join('; ');
+  return e.message ?? 'erro inesperado';
+}
+
+function perfilDoPedido(fonte: URLSearchParams | Record<string, unknown>): Perfil {
+  const id = fonte instanceof URLSearchParams ? fonte.get('perfil') : fonte.perfil;
+  return carregarPerfil(String(id ?? ''));
+}
+
+function resumoDoPerfil(p: Perfil): object {
+  const c = p.empresa.cnpj;
+  const cnpj = c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c;
+  const mei = p.empresa.regime === 'mei';
+  const nomeCurto = p.empresa.razaoSocial.replace(/^[0-9]{2}\.[0-9]{3}\.[0-9]{3} /, '').replace(/ (LTDA|S\.?A\.?|EIRELI|ME)$/i, '');
+  return { id: p.id, nome: p.nome, regime: p.empresa.regime, metodo: p.emissao.metodo, razaoSocial: p.empresa.razaoSocial, nomeFantasia: p.empresa.nomeFantasia, cnpj, rotulo: mei ? `MEI · ${cnpj}` : nomeCurto, tituloCartao: nomeCurto, subCartao: mei ? `MEI · ${cnpj}` : `Simples Nacional · ${cnpj}` };
+}
+
+function clienteParaTela(m: Modelo): object {
+  const e = m.tomador.endereco;
+  return {
+    id: m.id,
+    nome: m.tomador.razaoSocial,
+    cpfCnpj: m.tomador.cpfCnpj,
+    email: m.tomador.contato?.email ?? '',
+    valor: Math.round(m.servico.quantidade * m.servico.valorUnitario * 100) / 100,
+    descricao: m.servico.discriminacao,
+    ativo: m.ativo,
+    cidade: nomeDoMunicipio(e?.codigoMunicipio) || (e?.uf ?? ''),
+    endereco: e ?? null,
+  };
+}
+
+const ORDEM_CLIENTES = ['esapiens', 'orbe', 'eroprime'];
+const posicao = (id: string): number => (ORDEM_CLIENTES.indexOf(id) === -1 ? 99 : ORDEM_CLIENTES.indexOf(id));
+const ordenar = (a: Modelo, b: Modelo): number => posicao(a.id) - posicao(b.id) || a.id.localeCompare(b.id);
+
+interface ClienteEntrada {
+  id?: string;
+  nome: string;
+  cpfCnpj: string;
+  email?: string;
+  valor: number;
+  descricao?: string;
+  ativo?: boolean;
+  endereco?: { endereco: string; numero: string; bairro: string; codigoMunicipio: number; uf: string; cep: string };
+}
+
+function construirCliente(perfil: Perfil, entrada: ClienteEntrada): Modelo {
+  const doc = soDigitos(entrada.cpfCnpj);
+  if (!documentoValido(doc)) throw new Error('CPF/CNPJ invalido (confira os digitos)');
+  if (String(entrada.nome ?? '').trim() === '') throw new Error('informe o nome do cliente');
+  if (!(Number(entrada.valor) > 0)) throw new Error('o valor mensal precisa ser maior que zero');
+
+  const existentes = carregarTodosModelos(perfil.id);
+  const atual = entrada.id !== undefined ? existentes.find((m) => m.id === entrada.id) : undefined;
+  let id = atual?.id;
+  if (id === undefined) {
+    const base = idDoNome(entrada.nome).slice(0, 36) || 'cliente';
+    id = base;
+    for (let n = 2; existentes.some((m) => m.id === id); n += 1) id = `${base.slice(0, 32)}-${n}`;
+    if (id.length < 2) id = `cl-${id}`;
+  }
+  const molde = moldeDeModelo(perfil);
+  const base = atual ?? { ...molde, id, descricao: entrada.nome.trim(), tomador: { cpfCnpj: doc, razaoSocial: entrada.nome.trim() } };
+
+  return modeloSchema.parse({
+    ...base,
+    id,
+    descricao: entrada.nome.trim(),
+    ativo: entrada.ativo ?? atual?.ativo ?? true,
+    tomador: {
+      cpfCnpj: doc,
+      razaoSocial: entrada.nome.trim(),
+      ...(entrada.endereco !== undefined ? { endereco: entrada.endereco } : atual?.tomador.endereco !== undefined ? { endereco: atual.tomador.endereco } : {}),
+      ...(entrada.email !== undefined && entrada.email.trim() !== '' ? { contato: { email: entrada.email.trim() } } : {}),
+    },
+    servico: {
+      ...base.servico,
+      quantidade: 1,
+      valorUnitario: Number(entrada.valor),
+      discriminacao: (entrada.descricao ?? '').trim() || base.servico.discriminacao,
+      issRetido: false,
+    },
+  });
+}
+
+function ultimoLote(perfil: Perfil): { id: string; competencia: string; boletos: string } | null {
+  const pasta = join(pastaEstadoPerfil(perfil.id), 'lotes');
+  if (!existsSync(pasta)) return null;
+  const ids = readdirSync(pasta).filter((a) => a.endsWith('.json')).map((a) => a.replace('.json', '')).sort();
+  const id = ids[ids.length - 1];
+  if (id === undefined) return null;
+  const lote = lerLote(perfil, id);
+  const prontos = lote.itens.filter((i) => i.boleto !== undefined && i.situacao !== 'invalida');
+  const total = prontos.reduce((s, i) => s + i.valor, 0);
+  return { id, competencia: lote.competencia, boletos: prontos.map((i) => i.boleto).join('') + `TOTAL: R$ ${brl(total)}\n` };
+}
+
+async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!hostPermitido(req) || !origemPermitida(req)) {
+    res.writeHead(403).end('Acesso negado');
+    return;
+  }
+  const url = new URL(req.url ?? '/', `http://${ENDERECO}:${PORTA}`);
+  const rota = url.pathname;
+  const get = req.method === 'GET';
+  const post = req.method === 'POST';
+
+  if (get && (rota === '/' || rota === '/index.html')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(await readFile(join(PASTA, 'index.html'), 'utf8'));
+    return;
+  }
+  const estatico = get ? ESTATICOS[rota] : undefined;
+  if (estatico !== undefined) {
+    res.writeHead(200, { 'Content-Type': estatico.tipo, 'Cache-Control': 'no-cache' });
+    res.end(await readFile(join(PASTA, estatico.arquivo)));
+    return;
+  }
+
+  // ---------------- sessao e perfis ----------------
+  if (get && rota === '/api/sessao') {
+    json(res, 200, { ok: true, simulado: SIMULADO, perfis: listarPerfis().map(resumoDoPerfil) });
+    return;
+  }
+
+  if (get && rota === '/api/perfil') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const info = await certificado(perfil);
+    const agora = new Date();
+    json(res, 200, {
+      ok: true,
+      simulado: SIMULADO,
+      perfil,
+      certificado:
+        perfil.emissao.metodo !== 'certificado'
+          ? null
+          : info === null
+            ? { ok: false, motivo: SIMULADO ? 'modo simulado' : (cacheCertificado.get(perfil.empresa.cnpj)?.erro ?? 'nao encontrado no Windows') }
+            : { ok: true, titular: info.subject.replace('CN=', '').split(',')[0], validoAte: info.notAfter, token: info.ehToken },
+      clientes: carregarTodosModelos(perfil.id).sort(ordenar).map(clienteParaTela),
+      ano: agora.getFullYear(),
+      mes: agora.getMonth() + 1,
+      hoje: agora.toLocaleDateString('sv-SE'),
+    });
+    return;
+  }
+
+  if (post && rota === '/api/perfis') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const bruto = { ordem: listarPerfis().length + 1, ...(corpo.perfil as object) } as { id?: string; nome?: string };
+      const id = bruto.id ?? idDoNome(String(bruto.nome ?? ''));
+      const criado = criarPerfil({ ...bruto, id });
+      return { perfil: resumoDoPerfil(criado) };
+    });
+    return;
+  }
+
+  if (post && rota === '/api/perfil') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const atual = carregarPerfil(String(corpo.id ?? ''));
+      const novo = { ...(corpo.perfil as object), id: atual.id, ordem: atual.ordem } as Perfil;
+      salvarPerfil(novo);
+      cacheCertificado.delete(atual.empresa.cnpj);
+      return { perfil: resumoDoPerfil(carregarPerfil(atual.id)) };
+    });
+    return;
+  }
+
+  // ---------------- clientes ----------------
+  if (post && rota === '/api/clientes') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      const modelo = construirCliente(perfil, corpo.cliente as ClienteEntrada);
+      salvarModelo(perfil.id, modelo);
+      return { cliente: clienteParaTela(modelo) };
+    });
+    return;
+  }
+
+  if (post && rota === '/api/clientes/remover') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      removerModelo(perfil.id, String(corpo.id ?? ''));
+      return {};
+    });
+    return;
+  }
+
+  // ---------------- notas ----------------
+  if (post && rota === '/api/gerar') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      const deps = await dependencias(perfil);
+      const itens = (Array.isArray(corpo.itens) ? corpo.itens : []) as Array<{ id: string; valor?: number }>;
+      const ambiente = perfil.emissao.metodo === 'govbr' ? 'producao' : ambienteDe(corpo.ambiente);
+      const lote = await prepararLote(
+        perfil,
+        {
+          ambiente,
+          ano: Number(corpo.ano),
+          mes: Number(corpo.mes),
+          itens: itens.map((i) => ({ modeloId: String(i.id), ...(typeof i.valor === 'number' ? { valor: i.valor } : {}) })),
+          ...(corpo.manual !== undefined ? { manual: corpo.manual as EntradaManual } : {}),
+        },
+        deps,
+      );
+      // a tela nao precisa dos caminhos de arquivo
+      return {
+        lote: {
+          ...lote,
+          itens: lote.itens.map(({ arquivoDps, arquivoAssinado, ficha, boleto, ...resto }) => ({
+            ...resto,
+            temFicha: ficha !== undefined,
+            temXml: arquivoAssinado !== undefined || arquivoDps !== undefined,
+          })),
+        },
+      };
+    });
+    return;
+  }
+
+  if (post && rota === '/api/emitir') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      return { resultados: await emitirLote(perfil, String(corpo.lote), await dependencias(perfil)) };
+    });
+    return;
+  }
+
+  if (post && rota === '/api/descartar') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      descartarLote(perfilDoPedido(corpo), String(corpo.lote));
+      return {};
+    });
+    return;
+  }
+
+  if (post && rota === '/api/portal/registrar') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      registrarEmitidaNoPortal(perfil, String(corpo.lote), String(corpo.item), String(corpo.numero ?? ''));
+      return {};
+    });
+    return;
+  }
+
+  if (post && rota === '/api/verificar') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      const deps = await dependencias(perfil);
+      return { resultados: await verificarIncertas(perfil, ambienteDe(corpo.ambiente), deps.transporte) };
+    });
+    return;
+  }
+
+  if (get && rota === '/api/notas') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const notas = Object.values(lerEnvios(pastaEstadoPerfil(perfil.id)).notas)
+      .filter((n) => n.situacao === 'gerada')
+      .sort((a, b) => b.atualizadoEm.localeCompare(a.atualizadoEm));
+    json(res, 200, { ok: true, notas });
+    return;
+  }
+
+  if (get && rota === '/api/inicio') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const agora = new Date();
+    const competencia = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+    const notas = lerEnvios(pastaEstadoPerfil(perfil.id)).notas;
+    const clientes = carregarTodosModelos(perfil.id)
+      .filter((m) => m.ativo)
+      .sort(ordenar)
+      .map((m) => {
+        const n = notas[`producao:${competencia}:${m.id}`];
+        return {
+          id: m.id,
+          nome: m.tomador.razaoSocial,
+          valor: Math.round(m.servico.quantidade * m.servico.valorUnitario * 100) / 100,
+          emitida: n?.situacao === 'gerada',
+          nNFSe: n?.nNFSe ?? null,
+        };
+      });
+    json(res, 200, { ok: true, competencia, clientes });
+    return;
+  }
+
+  if (get && rota === '/api/cobrancas') {
+    const perfil = perfilDoPedido(url.searchParams);
+    json(res, 200, { ok: true, lote: ultimoLote(perfil) });
+    return;
+  }
+
+  if (get && rota === '/api/ficha') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const lote = lerLote(perfil, url.searchParams.get('lote') ?? '');
+    texto(res, lote.itens.find((i) => i.modeloId === url.searchParams.get('item'))?.ficha ?? 'sem ficha');
+    return;
+  }
+
+  if (get && rota === '/api/boletos') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const lote = lerLote(perfil, url.searchParams.get('lote') ?? '');
+    const prontos = lote.itens.filter((i) => i.boleto !== undefined && i.situacao !== 'invalida');
+    texto(res, prontos.map((i) => i.boleto).join('') + `TOTAL: R$ ${brl(prontos.reduce((s, i) => s + i.valor, 0))}\n`);
+    return;
+  }
+
+  if (get && rota === '/api/xml') {
+    const perfil = perfilDoPedido(url.searchParams);
+    const lote = lerLote(perfil, url.searchParams.get('lote') ?? '');
+    const item = lote.itens.find((i) => i.modeloId === url.searchParams.get('item'));
+    const arquivo = item?.arquivoAssinado ?? item?.arquivoDps;
+    if (arquivo === undefined || !existsSync(arquivo)) {
+      res.writeHead(404).end('nao encontrado');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Content-Disposition': `attachment; filename="${basename(arquivo)}"` });
+    res.end(readFileSync(arquivo));
+    return;
+  }
+
+  json(res, 404, { ok: false, mensagem: 'rota inexistente' });
+}
+
+const servidor = createServer((req, res) => {
+  void tratar(req, res).catch((erro: unknown) => {
+    if (!res.headersSent) json(res, 400, { ok: false, mensagem: mensagemDe(erro) });
+  });
+});
+
+servidor.listen(PORTA, ENDERECO, () => {
+  console.log(`\nApp em http://${ENDERECO}:${PORTA}`);
+  console.log(SIMULADO ? 'MODO SIMULADO: nada e assinado nem enviado.' : 'Modo real: certificado do Windows e API do Sistema Nacional (padrao: TREINO).');
+  console.log(`Perfis: ${listarPerfis().map((p) => p.nome).join(', ') || '(nenhum)'}`);
+  console.log(`Pasta de notas: ${config.PASTA_NOTAS ?? '(nao configurada)'}`);
+  console.log('Aberto so nesta maquina. Ctrl+C para parar.\n');
+});
