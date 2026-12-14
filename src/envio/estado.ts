@@ -25,6 +25,7 @@ export interface RegistroNota {
   nNFSe?: string;
   erros?: string[];
   arquivoXml?: string;
+  arquivoPdf?: string;
   /** como foi emitida: pelo app (API) ou no portal (informada pela pessoa) */
   origem?: 'api' | 'portal';
   atualizadoEm: string;

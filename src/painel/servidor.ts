@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
@@ -27,7 +27,8 @@ import {
   type Dependencias,
   type EntradaManual,
 } from '../envio/lote.js';
-import { lerEnvios } from '../envio/estado.js';
+import { chaveNota, lerEnvios } from '../envio/estado.js';
+import { dadosDePrevia, gerarPdfDanfse, nomeBaseDoArquivo, prefixoDoArquivo } from '../danfse.js';
 import {
   assinadorSimulado,
   criarAssinadorWindows,
@@ -368,7 +369,7 @@ async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> 
           itens: lote.itens.map(({ arquivoDps, arquivoAssinado, ficha, boleto, ...resto }) => ({
             ...resto,
             temFicha: ficha !== undefined,
-            temXml: arquivoAssinado !== undefined || arquivoDps !== undefined,
+            temXml: false,
           })),
         },
       };
@@ -466,16 +467,44 @@ async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return;
   }
 
-  if (get && rota === '/api/xml') {
+  // PDF e XML da nota: depois de emitida, os arquivos gravados na emissao; antes, uma PREVIA em PDF.
+  if (get && (rota === '/api/pdf' || rota === '/api/xml')) {
     const perfil = perfilDoPedido(url.searchParams);
     const lote = lerLote(perfil, url.searchParams.get('lote') ?? '');
     const item = lote.itens.find((i) => i.modeloId === url.searchParams.get('item'));
-    const arquivo = item?.arquivoAssinado ?? item?.arquivoDps;
-    if (arquivo === undefined || !existsSync(arquivo)) {
+    if (item === undefined) {
       res.writeHead(404).end('nao encontrado');
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Content-Disposition': `attachment; filename="${basename(arquivo)}"` });
+    const registro = lerEnvios(pastaEstadoPerfil(perfil.id)).notas[chaveNota(lote.ambiente, lote.competencia, item.modeloId)];
+    const base = nomeBaseDoArquivo(prefixoDoArquivo(perfil.empresa.razaoSocial), item.razaoSocial, lote.competencia);
+    const baixar = url.searchParams.get('baixar') === '1';
+
+    if (rota === '/api/xml') {
+      const arquivo = registro?.situacao === 'gerada' ? registro.arquivoXml : undefined;
+      if (arquivo === undefined || !existsSync(arquivo)) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('O XML da NFS-e so existe depois que a nota for emitida.');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Content-Disposition': `attachment; filename="${basename(arquivo)}"` });
+      res.end(readFileSync(arquivo));
+      return;
+    }
+
+    let arquivo = registro?.situacao === 'gerada' ? registro.arquivoPdf : undefined;
+    let nomeSaida = arquivo !== undefined ? basename(arquivo) : `PREVIA_${base}.pdf`;
+    if (arquivo === undefined || !existsSync(arquivo)) {
+      if (item.previa === undefined) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('sem dados para o PDF');
+        return;
+      }
+      const pasta = join('saida', 'envios', perfil.id, 'previas');
+      mkdirSync(pasta, { recursive: true });
+      arquivo = join(pasta, `${lote.id}-${item.modeloId}.pdf`);
+      if (!existsSync(arquivo) || statSync(arquivo).size === 0) await gerarPdfDanfse(dadosDePrevia(item.previa, lote.ambiente), arquivo);
+      nomeSaida = `PREVIA_${base}.pdf`;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `${baixar ? 'attachment' : 'inline'}; filename="${nomeSaida}"`, 'Cache-Control': 'no-store' });
     res.end(readFileSync(arquivo));
     return;
   }

@@ -77,6 +77,7 @@
   .cliente:last-child { border-bottom:0; }
   pre { margin:12px 0; padding:14px; background:#f3f4f2; border-radius:8px; max-height:55vh; overflow:auto; font-size:12.5px; line-height:1.5; white-space:pre-wrap; }
   dialog { border:0; border-radius:14px; padding:24px; max-width:720px; width:calc(100% - 24px); max-height:92vh; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  dialog.largo { max-width:980px; }
   dialog::backdrop { background:rgba(0,0,0,.45); }
   details summary { cursor:pointer; }
   .doc { position:relative; border:1px solid #9aa5a1; border-radius:6px; background:#fff; font-size:13px; line-height:1.45; overflow:hidden; }
@@ -457,40 +458,14 @@ async function copiarBoletos() {
 
 const EMITIDAS = {};
 
-function docHtml(p, emitida) {
-  const v = p.valores, ib = p.ibscbs, d = (iso) => String(iso).split('-').reverse().join('/');
-  const selo = emitida ? `<span class="doc-selo emitida">EMITIDA · NFS-e nº ${esc(emitida.nNFSe || '?')}</span>` : '<span class="doc-selo previa">PRÉVIA · AINDA NÃO EMITIDA</span>';
-  return `<div class="doc" id="nota-impressao">
-    ${emitida ? '' : '<div class="doc-marca">PRÉVIA</div>'}
-    <div class="doc-topo"><div><h3>NFS-e · Nota Fiscal de Serviço eletrônica</h3><div class="suave pequeno">Visualização do ContMia (o DANFSe oficial é o do portal)</div></div>${selo}</div>
-    <div class="doc-sec"><h4>Identificação</h4><div class="doc-par">
-      <div><span>Competência</span>${d(p.competencia)}</div><div><span>Data de emissão</span>${d(p.emissao)}</div>
-      ${emitida && emitida.chave ? `<div class="l2"><span>Chave de acesso</span><span style="font-size:12px;color:var(--tinta);word-break:break-all">${esc(emitida.chave)}</span></div>` : ''}</div></div>
-    <div class="doc-sec"><h4>Prestador</h4><div class="doc-par">
-      <div class="l2"><span>Nome empresarial</span><strong>${esc(p.prestador.razaoSocial)}</strong>${p.prestador.fantasia ? ' (' + esc(p.prestador.fantasia) + ')' : ''}</div>
-      <div><span>CNPJ</span>${esc(p.prestador.cnpj)}</div><div><span>Município</span>${esc(p.prestador.municipio)}</div>
-      <div class="l2"><span>Regime</span>${esc(p.prestador.regime)}</div></div></div>
-    <div class="doc-sec"><h4>Tomador</h4><div class="doc-par">
-      <div class="l2"><span>Nome / razão social</span><strong>${esc(p.tomador.nome)}</strong></div>
-      <div><span>${esc(p.tomador.tipoDoc)}</span>${esc(p.tomador.doc)}</div>${p.tomador.email ? `<div><span>E-mail</span>${esc(p.tomador.email)}</div>` : ''}
-      ${p.tomador.endereco ? `<div class="l2"><span>Endereço</span>${esc(p.tomador.endereco)}</div>` : ''}</div></div>
-    <div class="doc-sec"><h4>Serviço</h4><div class="doc-par">
-      <div><span>Código de tributação nacional</span>${esc(p.servico.codigoTributacao)}</div><div><span>NBS</span>${esc(p.servico.nbs || '-')}</div>
-      <div class="l2"><span>Local da prestação</span>${esc(p.servico.local)}</div>
-      <div class="l2"><span>Descrição</span>${esc(p.servico.descricao)}</div></div></div>
-    <div class="doc-sec"><h4>Valores</h4>
-      <div class="doc-valores"><span>Valor do serviço</span><span>R$ ${brl(v.servico)}</span></div>
-      <div class="doc-par" style="margin-top:6px"><div><span>ISSQN</span>Tributável · ${v.issRetido ? '<strong style="color:var(--erro)">RETIDO</strong>' : 'não retido'}</div><div><span>Valor líquido</span>R$ ${brl(v.liquido)}</div>
-      ${v.aprox ? `<div class="l2"><span>Valor aproximado dos tributos (informativo)</span>Federal R$ ${brl(v.aprox.federal)} · Estadual R$ ${brl(v.aprox.estadual)} · Municipal R$ ${brl(v.aprox.municipal)}</div>` : ''}</div></div>
-    ${ib ? `<div class="doc-sec"><h4>IBS / CBS</h4><div class="doc-par"><div><span>Indicador da operação</span>${esc(ib.indicadorOperacao || '-')}</div><div><span>CST</span>${esc(ib.cst || '-')}</div><div class="l2"><span>Classificação tributária</span>${esc(ib.classificacao || '-')}</div></div></div>` : ''}
-    <div class="doc-sec"><h4>Cobrança</h4><div class="doc-par"><div><span>Vencimento do boleto</span>${d(p.vencimento)}</div></div></div>
-  </div>`;
-}
-
 function mostrarNota(item, emitida) {
-  const botoes = `<div class="grupo" style="margin-top:14px"><button class="botao sec" id="nota-imprimir">Imprimir / salvar PDF</button><button class="botao sec" id="nota-texto">Dados para o portal</button><button class="botao sec" data-fechar>Fechar</button></div>`;
-  abrirDialogo(docHtml(item.previa, emitida) + botoes);
-  $('nota-imprimir').onclick = () => window.print();
+  const base = `/api/pdf?${q()}&lote=${LOTE.id}&item=${encodeURIComponent(item.modeloId)}`;
+  const xml = emitida && emitida.arquivoXml ? `<a class="botao sec" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/xml?${q()}&lote=${LOTE.id}&item=${encodeURIComponent(item.modeloId)}">Baixar XML</a>` : '';
+  const aviso = emitida && emitida.avisoPdf ? `<div class="faixa sim" style="margin-bottom:10px">${esc(emitida.avisoPdf)}</div>` : '';
+  abrirDialogo(`${aviso}<iframe src="${base}" title="Nota fiscal" style="width:100%;height:64vh;border:1px solid var(--linha);border-radius:8px;background:#f3f4f2"></iframe>
+    <p class="suave pequeno" style="margin:8px 0 0">${emitida ? 'PDF e XML também ficam salvos na pasta de notas.' : 'Prévia: ainda não emitida, sem valor fiscal.'}</p>
+    <div class="grupo" style="margin-top:12px"><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none;height:42px;font-size:14px" href="${base}&baixar=1">Baixar PDF</a>${xml}<button class="botao sec" id="nota-texto">Dados para o portal</button><button class="botao sec" data-fechar>Fechar</button></div>`);
+  $('dlg').classList.add('largo');
   $('nota-texto').onclick = () => verFichaTexto(item.modeloId);
 }
 
@@ -645,7 +620,7 @@ function formUsuario() {
 }
 
 /* ---------- diálogo ---------- */
-function abrirDialogo(html) { $('dlg-corpo').innerHTML = html; $('dlg').showModal(); $('dlg-corpo').querySelectorAll('[data-fechar]').forEach((b) => b.onclick = () => $('dlg').close()); }
+function abrirDialogo(html) { $('dlg').classList.remove('largo'); $('dlg-corpo').innerHTML = html; $('dlg').showModal(); $('dlg-corpo').querySelectorAll('[data-fechar]').forEach((b) => b.onclick = () => $('dlg').close()); }
 
 /* ---------- início do app ---------- */
 async function iniciar() {

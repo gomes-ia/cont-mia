@@ -12,6 +12,7 @@ import {
   type RespostaHttp,
   type Transporte,
 } from '../api/nacional.js';
+import { completarComNfseXml, dadosDePrevia, gerarPdfDanfse, nomeBaseDoArquivo, prefixoDoArquivo } from '../danfse.js';
 import { fichaCobranca, fichaEmissorNacional, previaDaNota, type PreviaNota } from '../fichas.js';
 import { carregarModelos, gerarNota, modeloSchema, type Modelo } from '../modelos.js';
 import { pastaEstadoPerfil, perfilPadrao, type Perfil } from '../perfis.js';
@@ -110,6 +111,8 @@ export interface ResultadoItem {
   modeloId: string;
   razaoSocial: string;
   situacao: 'gerada' | 'rejeitada' | 'incerta' | 'ignorada';
+  arquivoPdf?: string;
+  avisoPdf?: string;
   chave?: string;
   nNFSe?: string;
   erros?: string[];
@@ -168,6 +171,13 @@ function modeloManual(perfil: Perfil, m: EntradaManual): Modelo {
     },
     servico: { ...molde.servico, valorUnitario: m.valor, discriminacao: m.descricao.trim(), issRetido: false },
   });
+}
+
+/** Nome-base livre: se ja existir arquivo igual na pasta, acrescenta _2, _3... (nunca sobrescreve). */
+function nomeUnico(pasta: string, base: string): string {
+  let nome = base;
+  for (let i = 2; existsSync(join(pasta, `${nome}.pdf`)) || existsSync(join(pasta, `${nome}.xml`)); i += 1) nome = `${base}_${i}`;
+  return nome;
 }
 
 export function pastaDestino(perfil: Perfil, ambiente: AmbienteApi, competencia: string): string {
@@ -426,16 +436,35 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
       registro.situacao = 'gerada';
       registro.chave = desfecho.chave;
       if (desfecho.nNFSe !== undefined) registro.nNFSe = desfecho.nNFSe;
+      // arquivos: 2RL-TOMADOR_MM_AAAA.xml e .pdf (sem sobrescrever outro do mesmo nome)
+      const base = nomeUnico(destino, nomeBaseDoArquivo(prefixoDoArquivo(perfil.empresa.razaoSocial), item.razaoSocial, lote.competencia));
       let arquivoXml: string | undefined;
       if (desfecho.nfseXml !== undefined) {
-        arquivoXml = join(destino, `${item.modeloId.toUpperCase()}-NFSe_${desfecho.chave}.xml`);
+        arquivoXml = join(destino, `${base}.xml`);
         writeFileSync(arquivoXml, desfecho.nfseXml, 'utf8');
         registro.arquivoXml = arquivoXml;
+      }
+      let arquivoPdf: string | undefined;
+      let avisoPdf: string | undefined;
+      if (item.previa !== undefined) {
+        try {
+          let dados = dadosDePrevia(item.previa, lote.ambiente);
+          if (desfecho.nfseXml !== undefined) dados = completarComNfseXml(dados, desfecho.nfseXml);
+          else dados = { ...dados, emitida: true, ...(desfecho.nNFSe !== undefined ? { nNFSe: desfecho.nNFSe } : {}), chave: desfecho.chave };
+          arquivoPdf = join(destino, `${base}.pdf`);
+          await gerarPdfDanfse(dados, arquivoPdf);
+          registro.arquivoPdf = arquivoPdf;
+        } catch (erro) {
+          arquivoPdf = undefined;
+          avisoPdf = `PDF nao gerado: ${(erro as Error).message}`;
+        }
       }
       resultados.push({
         modeloId: item.modeloId, razaoSocial: item.razaoSocial, situacao: 'gerada', chave: desfecho.chave,
         ...(desfecho.nNFSe !== undefined ? { nNFSe: desfecho.nNFSe } : {}),
         ...(arquivoXml !== undefined ? { arquivoXml } : {}),
+        ...(arquivoPdf !== undefined ? { arquivoPdf } : {}),
+        ...(avisoPdf !== undefined ? { avisoPdf } : {}),
       });
     } else if (desfecho.tipo === 'rejeitada') {
       registro.situacao = 'rejeitada';
