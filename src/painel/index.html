@@ -410,7 +410,7 @@ async function emitir(avulsa) {
 }
 function linhasResultado(rs) {
   return rs.map((r) => {
-    if (r.situacao === 'gerada') { EMITIDAS[r.modeloId] = r; } if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <a data-ficha="${esc(r.modeloId)}">Ver nota emitida</a> <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
+    if (r.situacao === 'gerada') { EMITIDAS[r.modeloId] = r; } if (r.situacao === 'gerada') return `<div class="estado ok" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>NFS-e nº ${esc(r.nNFSe || '?')} emitida</span> <a data-ficha="${esc(r.modeloId)}">Ver nota emitida</a> ${r.arquivoPdf ? `<span class="suave">${r.pdfOficial ? "PDF oficial do governo salvo" : "PDF do ContMia salvo (o oficial estava indisponível)"}</span>` : ""} <span class="suave">chave ${esc((r.chave || '').slice(0, 18))}…</span>${r.arquivoXml ? `<span class="suave">XML em ${esc(r.arquivoXml)}</span>` : ''}</div>`;
     if (r.situacao === 'rejeitada') return `<div class="estado erro" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Rejeitada: ${esc((r.erros || []).join(' | '))}</span></div>`;
     if (r.situacao === 'incerta') return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Sem confirmação (${esc(r.motivo || '')}). Não emita de novo: use Verificar envios incertos.</span></div>`;
     return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Não enviada: ${esc(r.motivo || '')}</span></div>`;

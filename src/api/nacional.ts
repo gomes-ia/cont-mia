@@ -22,9 +22,14 @@ export interface PedidoHttp {
   dpsEntrada?: string;
   dpsSaida?: string;
   algoritmo?: 'sha256' | 'sha1';
+  /** apos um POST 201: o processo de envio tenta baixar o DANFSe oficial (PDF) desta base + /chave */
+  danfseBase?: string;
+  danfseSaida?: string;
 }
 
 export interface RespostaHttp {
+  /** resultado do download do DANFSe oficial: 'ok' ou o motivo */
+  danfse?: string;
   /** a assinatura falhou; nada foi enviado */
   erroAssinatura?: string;
   id: string;
@@ -41,6 +46,12 @@ export type Transporte = (pedidos: PedidoHttp[]) => Promise<RespostaHttp[]>;
 
 export function baseApi(ambiente: AmbienteApi): string {
   let base = ambiente === 'producao' ? config.NFSE_API_PRODUCAO : config.NFSE_API_TREINO;
+  while (base.endsWith('/')) base = base.slice(0, -1);
+  return base;
+}
+
+export function baseDanfse(ambiente: AmbienteApi): string {
+  let base = ambiente === 'producao' ? config.NFSE_DANFSE_PRODUCAO : config.NFSE_DANFSE_TREINO;
   while (base.endsWith('/')) base = base.slice(0, -1);
   return base;
 }

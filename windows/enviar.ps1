@@ -104,6 +104,30 @@ foreach ($p in $lista) {
     $linha.corpo = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
     $linha.tipo = [string]$resp.Content.Headers.ContentType
     $linha.local = if ($resp.Headers.Location) { [string]$resp.Headers.Location } else { $null }
+
+    # DANFSe oficial (PDF): depois de um POST 201 o PDF e baixado pela chave de acesso. O servico do
+    # governo oscila (ja respondeu 503), entao tenta algumas vezes; se nao der, o app usa o PDF dele.
+    if ($p.danfseBase -and $p.danfseSaida -and $linha.status -eq 201) {
+      $linha.danfse = 'sem chave'
+      try {
+        $chaveAcesso = [string](($linha.corpo | ConvertFrom-Json).chaveAcesso)
+        if ($chaveAcesso) {
+          for ($t = 1; $t -le 4; $t++) {
+            Start-Sleep -Seconds ($t * 2)
+            try {
+              $rd = $cliente.GetAsync(($p.danfseBase.TrimEnd('/') + '/' + $chaveAcesso)).GetAwaiter().GetResult()
+              $tipoPdf = [string]$rd.Content.Headers.ContentType
+              if ([int]$rd.StatusCode -eq 200 -and $tipoPdf -match 'pdf') {
+                [System.IO.File]::WriteAllBytes($p.danfseSaida, $rd.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+                $linha.danfse = 'ok'
+                break
+              }
+              $linha.danfse = 'HTTP ' + [int]$rd.StatusCode
+            } catch { $linha.danfse = 'erro de rede' }
+          }
+        }
+      } catch { $linha.danfse = 'erro ao ler a chave' }
+    }
   } catch {
     # Depois de um POST, falha de rede significa que NAO sabemos se a nota foi gerada.
     $linha.erroRede = $_.Exception.Message

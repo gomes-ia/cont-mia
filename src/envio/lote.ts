@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { verificarAssinatura } from '../assinatura/assinar.js';
 import {
   baseApi,
+  baseDanfse,
   idParaConsulta,
   interpretarEnvio,
   pedidoConsultarNfse,
@@ -113,6 +114,7 @@ export interface ResultadoItem {
   situacao: 'gerada' | 'rejeitada' | 'incerta' | 'ignorada';
   arquivoPdf?: string;
   avisoPdf?: string;
+  pdfOficial?: boolean;
   chave?: string;
   nNFSe?: string;
   erros?: string[];
@@ -399,6 +401,13 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
   gravarLote(perfil, lote);
 
   // o processo de envio assina cada DPS e envia, com UMA abertura da chave (um unico PIN)
+  const destino = pastaDestino(perfil, lote.ambiente, lote.competencia);
+  mkdirSync(destino, { recursive: true });
+  const bases = new Map<string, string>();
+  for (const i of enviar) {
+    const b = nomeUnico(destino, nomeBaseDoArquivo(prefixoDoArquivo(perfil.empresa.razaoSocial), i.razaoSocial, lote.competencia));
+    bases.set(i.modeloId, b);
+  }
   const pedidos = enviar.map((i) => ({
     id: i.modeloId,
     metodo: 'POST' as const,
@@ -406,6 +415,8 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
     dpsEntrada: i.arquivoDps as string,
     dpsSaida: (i.arquivoDps as string).replace('.xml', '-assinado.xml'),
     algoritmo: config.ASSINATURA_DPS,
+    danfseBase: baseDanfse(lote.ambiente),
+    danfseSaida: join(destino, `${bases.get(i.modeloId) as string}.pdf`),
   }));
   let respostas;
   try {
@@ -413,9 +424,6 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
   } catch (erro) {
     respostas = pedidos.map((p) => ({ id: p.id, erroRede: (erro as Error).message, ambiguo: true }));
   }
-
-  const destino = pastaDestino(perfil, lote.ambiente, lote.competencia);
-  mkdirSync(destino, { recursive: true });
 
   for (const item of enviar) {
     const chave = chaveNota(lote.ambiente, lote.competencia, item.modeloId);
@@ -437,7 +445,7 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
       registro.chave = desfecho.chave;
       if (desfecho.nNFSe !== undefined) registro.nNFSe = desfecho.nNFSe;
       // arquivos: 2RL-TOMADOR_MM_AAAA.xml e .pdf (sem sobrescrever outro do mesmo nome)
-      const base = nomeUnico(destino, nomeBaseDoArquivo(prefixoDoArquivo(perfil.empresa.razaoSocial), item.razaoSocial, lote.competencia));
+      const base = bases.get(item.modeloId) as string;
       let arquivoXml: string | undefined;
       if (desfecho.nfseXml !== undefined) {
         arquivoXml = join(destino, `${base}.xml`);
@@ -446,7 +454,11 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
       }
       let arquivoPdf: string | undefined;
       let avisoPdf: string | undefined;
-      if (item.previa !== undefined) {
+      const pdfOficial = resposta.danfse === 'ok' && existsSync(join(destino, `${base}.pdf`));
+      if (pdfOficial) {
+        arquivoPdf = join(destino, `${base}.pdf`);
+        registro.arquivoPdf = arquivoPdf;
+      } else if (item.previa !== undefined) {
         try {
           let dados = dadosDePrevia(item.previa, lote.ambiente);
           if (desfecho.nfseXml !== undefined) dados = completarComNfseXml(dados, desfecho.nfseXml);
@@ -459,12 +471,14 @@ export async function emitirLote(perfil: Perfil, loteId: string, deps: Dependenc
           avisoPdf = `PDF nao gerado: ${(erro as Error).message}`;
         }
       }
+      if (!pdfOficial && arquivoPdf !== undefined) avisoPdf = `PDF oficial indisponivel agora (${resposta.danfse ?? 'sem tentativa'}): salvei o PDF do ContMia. Baixe o oficial no portal nfse.gov.br se precisar.`;
       resultados.push({
         modeloId: item.modeloId, razaoSocial: item.razaoSocial, situacao: 'gerada', chave: desfecho.chave,
         ...(desfecho.nNFSe !== undefined ? { nNFSe: desfecho.nNFSe } : {}),
         ...(arquivoXml !== undefined ? { arquivoXml } : {}),
         ...(arquivoPdf !== undefined ? { arquivoPdf } : {}),
         ...(avisoPdf !== undefined ? { avisoPdf } : {}),
+        pdfOficial,
       });
     } else if (desfecho.tipo === 'rejeitada') {
       registro.situacao = 'rejeitada';
