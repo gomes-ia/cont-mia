@@ -305,6 +305,7 @@ PAGINAS.notas = async (sub) => {
   $('descartar').onclick = descartar;
   if ($('verificar')) $('verificar').onclick = verificar;
   aplicarModo(); desenharAmbiente(); desenharLista();
+  if (govbr && EMPRESAS.length > 0) { $('gerar').hidden = true; gerar(null); }
 };
 
 function resetarGerar() {
@@ -341,7 +342,7 @@ function desenharAmbiente() {
   const govbr = P.perfil.emissao.metodo === 'govbr';
   if (govbr) {
     f.className = 'faixa info';
-    f.innerHTML = '<strong>Como emitir, em 3 passos</strong><ol style="margin:8px 0 12px 18px;padding:0"><li>Clique em <strong>Gerar notas</strong> e confira os dados em <strong>Conferir nota</strong>.</li><li>Clique em <strong>Abrir Emissor Nacional</strong>. Se você não estiver logada, o portal pede o gov.br e depois te leva de volta para emitir. Emita a nota com os dados da ficha.</li><li>No portal, baixe o <strong>XML</strong> e o <strong>PDF</strong> da nota. Volte aqui e clique em <strong>Enviar XML e PDF do portal</strong>: o app lê o número sozinho, confere os dados e guarda tudo com o nome padrão.</li></ol><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none;height:42px;font-size:14px" href="https://www.nfse.gov.br/EmissorNacional/" target="_blank" rel="noopener">Abrir Emissor Nacional (gov.br)</a>';
+    f.innerHTML = '<strong>Como emitir, em 2 passos</strong><ol style="margin:8px 0 12px 18px;padding:0"><li>Clique em <strong>Abrir Emissor Nacional</strong> e <strong>emita a nota lá</strong> (se não estiver logada, o portal pede o gov.br e volta sozinho). Use os dados de <strong>Conferir nota</strong>. Baixe o PDF e o XML no portal.</li><li>Volte aqui e clique em <strong>Confirmar nº</strong> (o número já vem preenchido). Esse botão <strong>só anota</strong> o número, ele não emite.</li></ol><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none;height:42px;font-size:14px" href="https://www.nfse.gov.br/EmissorNacional/" target="_blank" rel="noopener">Abrir Emissor Nacional (gov.br)</a>';
     return;
   }
   const prod = $('ambiente').value === 'producao';
@@ -365,6 +366,7 @@ function desenharLista() {
   box.querySelectorAll('[data-ficha]').forEach((a) => a.onclick = () => verFicha(a.dataset.ficha));
   box.querySelectorAll('[data-registrar]').forEach((b) => b.onclick = () => registrarPortal(b.dataset.registrar));
   box.querySelectorAll('[data-portal]').forEach((a) => a.onclick = () => jaEmitidaNoPortal(a.dataset.portal));
+  box.querySelectorAll('[data-desfazer]').forEach((a) => a.onclick = () => desfazerRegistro(a.dataset.desfazer));
   box.querySelectorAll('[data-upload]').forEach((i) => i.onchange = () => enviarArquivosDoPortal(i.dataset.upload, [...i.files]));
   atualizarTotal();
 }
@@ -377,12 +379,12 @@ function estadoItem(i) {
   const govbr = P.perfil.emissao.metodo === 'govbr';
   if (i.situacao === 'pronta') {
     const extra = govbr
-      ? `<a data-ficha="${i.modeloId}">Conferir nota</a><label class="botao sec pequeno" style="display:inline-flex;align-items:center;cursor:pointer">Enviar XML e PDF do portal<input type="file" accept=".xml,.pdf,application/xml,text/xml,application/pdf" multiple hidden data-upload="${i.modeloId}"></label><span class="suave pequeno">Nota esperada: nº ${i.numeroSugerido ?? '?'}</span><details style="flex:1 1 100%"><summary class="suave pequeno">Prefiro só informar o número</summary><div class="grupo" style="margin-top:8px"><input placeholder="Nº da nota" value="${i.numeroSugerido ?? ''}" data-num="${i.modeloId}" inputmode="numeric" aria-label="Número da NFS-e emitida" style="width:120px"><button class="botao sec pequeno" data-registrar="${i.modeloId}" data-trava>Confirmar nº</button></div></details>`
+      ? `<a data-ficha="${i.modeloId}">Conferir nota</a><span class="suave pequeno">Depois de EMITIR no portal, confirme o número:</span><input value="${i.numeroSugerido ?? ''}" data-num="${i.modeloId}" inputmode="numeric" aria-label="Número da NFS-e emitida no portal" style="width:90px"><button class="botao sec pequeno" data-registrar="${i.modeloId}" data-trava>Confirmar nº ${i.numeroSugerido ?? ''}</button>`
       : `<a data-ficha="${i.modeloId}">Conferir nota</a><a data-portal="${i.modeloId}">Já emitida no portal</a>`;
-    const rotulo = govbr ? 'Pronta para emitir no portal' : 'Pronta para conferir: dados válidos no esquema oficial. Ainda não foi emitida.';
+    const rotulo = govbr ? 'Dados prontos. Ainda NÃO emitida.' : 'Pronta para conferir: dados válidos no esquema oficial. Ainda não foi emitida.';
     return `<div class="estado ok"><span>${rotulo}</span>${extra}</div>`;
   }
-  if (i.situacao === 'ja-emitida') return `<div class="estado aviso"><span>${esc(i.motivo)}</span></div>`;
+  if (i.situacao === 'ja-emitida') return `<div class="estado aviso"><span>${esc(i.motivo)}</span>${i.origem === 'portal' ? `<a data-desfazer="${i.modeloId}">Desfazer (anotei por engano)</a>` : ''}</div>`;
   return `<div class="estado erro"><span>${esc(i.motivo || 'Não foi possível preparar esta nota.')}</span></div>`;
 }
 
@@ -404,8 +406,8 @@ async function gerar(manual) {
     $('descartar').hidden = govbr || prontas === 0;
     if (!$('emitir').hidden) { $('gerar').className = 'botao sec'; $('gerar').textContent = 'Gerar de novo'; }
     $('resultado').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    $('res-titulo').textContent = prontas > 0 ? `${prontas} nota(s) pronta(s) para conferir` : 'Nenhuma nota ficou pronta';
-    $('res-corpo').innerHTML = `<p class="suave">${prontas === 0 ? 'Veja o motivo em cada linha acima.' : govbr ? 'Abra a ficha de cada nota, emita no portal e registre o número aqui.' : 'Próximo passo: clique em Conferir nota em cada linha acima para ver os dados. Estando tudo certo, clique em Emitir notas; o Windows pede o PIN e a nota é emitida.'}</p>`;
+    $('res-titulo').textContent = govbr ? 'Boleto' : prontas > 0 ? `${prontas} nota(s) pronta(s) para conferir` : 'Nenhuma nota ficou pronta';
+    $('res-corpo').innerHTML = `<p class="suave">${prontas === 0 ? 'Veja o motivo em cada linha acima.' : govbr ? 'Depois de emitir, copie os dados abaixo para lançar o boleto no banco.' : 'Próximo passo: clique em Conferir nota em cada linha acima para ver os dados. Estando tudo certo, clique em Emitir notas; o Windows pede o PIN e a nota é emitida.'}</p>`;
     $('resultado').hidden = false;
   } catch (e) { alert(e.message); } finally { trabalhando(false); }
 }
@@ -484,19 +486,29 @@ async function jaEmitidaNoPortal(id) {
   trabalhando(true);
   try {
     await api('/api/portal/registrar', { perfil: PERFIL_ID, lote: LOTE.id, item: id, numero });
-    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.motivo = `Emitida no portal (NFS-e ${numero}).`;
+    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.origem = 'portal'; it.motivo = `Emitida no portal (NFS-e ${numero}).`;
     LOTE = null; desenharLista(); resetarGerar();
     alert('Registrada. Gere as notas de novo para os números seguirem em ordem.');
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+
+async function desfazerRegistro(id) {
+  if (!confirm('Desfazer o registro desta nota? Use só se você anotou o número sem ter emitido no portal. A nota volta a aparecer como "não emitida".')) return;
+  trabalhando(true);
+  try {
+    await api('/api/portal/desfazer', { perfil: PERFIL_ID, lote: LOTE.id, item: id });
+    await gerar(null);
   } catch (e) { alert(e.message); } finally { trabalhando(false); }
 }
 
 async function registrarPortal(id) {
   const campo = document.querySelector(`[data-num="${id}"]`); const numero = campo ? campo.value.trim() : '';
   if (!numero) return alert('Digite o número da NFS-e que o portal mostrou.');
+  if (!confirm(`Confirme: você JÁ emitiu a nota no Emissor Nacional e o portal mostrou o número ${numero}?\n\nEste botão NÃO emite a nota. Ele só anota o número aqui. Se ainda não emitiu no portal, clique em Cancelar.`)) return;
   trabalhando(true);
   try {
     await api('/api/portal/registrar', { perfil: PERFIL_ID, lote: LOTE.id, item: id, numero });
-    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.motivo = `Emitida no portal (NFS-e ${numero}).`;
+    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.origem = 'portal'; it.motivo = `Emitida no portal (NFS-e ${numero}).`;
     if (MODO === 'avulsa') mostrarAvulsa(); else desenharLista();
   } catch (e) { alert(e.message); } finally { trabalhando(false); }
 }

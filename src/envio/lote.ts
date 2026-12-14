@@ -95,6 +95,8 @@ export interface ItemLote {
   previa?: PreviaNota;
   /** perfis gov.br: numero que o portal deve dar a esta nota (sequencia das ja registradas) */
   numeroSugerido?: number;
+  /** nota ja emitida: foi pelo app (api) ou so anotada a partir do portal (portal)? */
+  origem?: 'api' | 'portal';
 }
 
 export interface Lote {
@@ -255,7 +257,7 @@ export async function prepararLote(perfil: Perfil, p: ParametrosLote, deps: Depe
 
     const registro = estado.notas[chaveNota(p.ambiente, competencia, modelo.id)];
     if (registro?.situacao === 'gerada') {
-      itens.push({ ...base, situacao: 'ja-emitida', motivo: `Ja emitida neste mes${registro.nNFSe !== undefined ? ` (NFS-e ${registro.nNFSe})` : ''}.` });
+      itens.push({ ...base, situacao: 'ja-emitida', ...(registro.origem !== undefined ? { origem: registro.origem } : {}), motivo: `Ja emitida neste mes${registro.nNFSe !== undefined ? ` (NFS-e ${registro.nNFSe})` : ''}.` });
       continue;
     }
     if (registro?.situacao === 'enviando' || registro?.situacao === 'incerta') {
@@ -541,6 +543,21 @@ export function limparTreino(perfil: Perfil): { notas: number } {
   rmSync(join('saida', 'envios', perfil.id, 'treino'), { recursive: true, force: true });
   rmSync(join('saida', 'envios', perfil.id, 'previas'), { recursive: true, force: true });
   return { notas };
+}
+
+/**
+ * Desfaz um registro "emitida no portal" feito por engano (o app so anotou o numero; nada foi emitido por ele).
+ * Notas emitidas PELO APP (origem 'api') nunca podem ser desfeitas.
+ */
+export function desfazerRegistroDoPortal(perfil: Perfil, ambiente: AmbienteApi, competencia: string, modeloId: string): void {
+  const pasta = pastaEstado(perfil);
+  const estado = lerEnvios(pasta);
+  const chave = chaveNota(ambiente, competencia, modeloId);
+  const n = estado.notas[chave];
+  if (n === undefined) throw new Error('nao ha registro desta nota');
+  if (n.origem !== 'portal' || n.situacao !== 'gerada') throw new Error('so da para desfazer um registro anotado do portal (notas emitidas pelo app nao se desfazem)');
+  delete estado.notas[chave];
+  salvarEnvios(pasta, estado);
 }
 
 export function registrarEmitidaNoPortal(

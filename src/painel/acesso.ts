@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IncomingMessage } from 'node:http';
@@ -35,14 +35,34 @@ export function conferirSenha(id: string, senha: string): boolean {
   return timingSafeEqual(calculado, Buffer.from(hash, 'hex'));
 }
 
-// ---- sessoes (em memoria: reiniciar o app desloga todo mundo) ----
+// ---- sessoes: gravadas em disco (so o hash do token), duram 90 dias e renovam a cada uso ----
+// Reiniciar o app ou fechar o navegador NAO desloga ninguem; "Sair" desloga so aquele aparelho.
 
-const VALIDADE_MS = 8 * 60 * 60_000;
-const sessoes = new Map<string, { perfilId: string; expira: number }>();
+const VALIDADE_MS = 90 * 24 * 60 * 60_000;
+const ARQUIVO_SESSOES = join(process.env.PERFIS_DIR ?? join('dados', 'perfis'), '..', 'sessoes.json');
+type Registro = { perfilId: string; expira: number };
+const hashDe = (token: string): string => createHash('sha256').update(token).digest('hex');
+
+function lerSessoes(): Record<string, Registro> {
+  try {
+    return existsSync(ARQUIVO_SESSOES) ? (JSON.parse(readFileSync(ARQUIVO_SESSOES, 'utf8')) as Record<string, Registro>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function gravarSessoes(s: Record<string, Registro>): void {
+  mkdirSync(join(ARQUIVO_SESSOES, '..'), { recursive: true });
+  const agora = Date.now();
+  const vivas = Object.fromEntries(Object.entries(s).filter(([, r]) => r.expira > agora));
+  writeFileSync(ARQUIVO_SESSOES, JSON.stringify(vivas), 'utf8');
+}
 
 export function criarSessao(perfilId: string): string {
   const token = randomBytes(32).toString('hex');
-  sessoes.set(token, { perfilId, expira: Date.now() + VALIDADE_MS });
+  const s = lerSessoes();
+  s[hashDe(token)] = { perfilId, expira: Date.now() + VALIDADE_MS };
+  gravarSessoes(s);
   return token;
 }
 
@@ -51,16 +71,21 @@ export function sessaoDoPedido(req: IncomingMessage): { token: string; perfilId:
   const m = /(?:^|;\s*)contmia=([0-9a-f]{64})/.exec(cookie);
   const token = m?.[1];
   if (token === undefined) return undefined;
-  const s = sessoes.get(token);
-  if (s === undefined || s.expira < Date.now()) {
-    sessoes.delete(token);
-    return undefined;
+  const s = lerSessoes();
+  const r = s[hashDe(token)];
+  if (r === undefined || r.expira < Date.now()) return undefined;
+  // renova (sessao deslizante) quando faltar menos de 80 dos 90 dias
+  if (r.expira - Date.now() < VALIDADE_MS - 10 * 24 * 60 * 60_000) {
+    s[hashDe(token)] = { perfilId: r.perfilId, expira: Date.now() + VALIDADE_MS };
+    gravarSessoes(s);
   }
-  return { token, perfilId: s.perfilId };
+  return { token, perfilId: r.perfilId };
 }
 
 export function encerrarSessao(token: string): void {
-  sessoes.delete(token);
+  const s = lerSessoes();
+  delete s[hashDe(token)];
+  gravarSessoes(s);
 }
 
 export const cookieDaSessao = (token: string): string => `contmia=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${VALIDADE_MS / 1000}`;

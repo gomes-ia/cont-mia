@@ -25,6 +25,7 @@ import {
   moldeDeModelo,
   prepararLote,
   descartarLote,
+  desfazerRegistroDoPortal,
   limparTreino,
   registrarEmitidaNoPortal,
   verificarIncertas,
@@ -525,6 +526,17 @@ async function tratarComContexto(req: IncomingMessage, res: ServerResponse, remo
         ...(pdf !== undefined ? { pdf } : {}),
         esperado: { valor: item.valor, cnpjTomador: item.cnpj, competencia: lote.competencia },
       });
+    });
+    return;
+  }
+
+  if (post && rota === '/api/portal/desfazer') {
+    const corpo = await lerCorpo(req);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      const lote = lerLote(perfil, String(corpo.lote));
+      desfazerRegistroDoPortal(perfil, lote.ambiente, lote.competencia, String(corpo.item));
+      return {};
     });
     return;
   }
