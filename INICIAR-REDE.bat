@@ -1,6 +1,5 @@
 @echo off
-rem ContMia com acesso pela rede interna (outros aparelhos da casa, com login e senha)
+rem ContMia aberto para a rede local (reinicia se ja estiver rodando)
 cd /d "%~dp0"
-set PAINEL_REDE=1
-call npm run painel
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REINICIAR-REDE.ps1"
 pause

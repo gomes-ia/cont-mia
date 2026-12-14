@@ -92,11 +92,16 @@ export function ehLocal(req: IncomingMessage): boolean {
   return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 }
 
-/** Host de rede privada (192.168.x, 10.x, 172.16-31.x, 100.64-127.x), nome da maquina ou .local. Nada de nome publico. */
+/** Quem esta na LAN: 10.x, 172.16-31.x, 192.168.x (ou a propria maquina). Tailscale/VPN (100.64/10) e a internet ficam de fora. */
+export function origemDaLan(req: IncomingMessage): boolean {
+  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+  return /^(10\.|192\.168\.)/.test(ip) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip);
+}
+
+/** Host de rede privada (192.168.x, 10.x, 172.16-31.x), nome da maquina ou .local. Nada de nome publico. */
 export function hostDeRedeInterna(host: string): boolean {
   const h = host.split(':')[0] ?? '';
   if (/^(10\.|192\.168\.)/.test(h) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
-  // 100.64.0.0/10 = Tailscale/CGNAT (rede privada virtual)
-  if (/^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./.test(h)) return true;
   return /^[a-z0-9-]+(\.local)?$/i.test(h) && !/^\d+$/.test(h);
 }

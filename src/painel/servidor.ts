@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { networkInterfaces } from 'node:os';
-import { conferirSenha, cookieDaSessao, cookieEncerrado, criarSessao, ehLocal, encerrarSessao, hostDeRedeInterna, limparFalhas, registrarFalha, sessaoDoPedido, temSenha, tentativasEsgotadas } from './acesso.js';
+import { conferirSenha, cookieDaSessao, cookieEncerrado, criarSessao, ehLocal, encerrarSessao, hostDeRedeInterna, origemDaLan, limparFalhas, registrarFalha, sessaoDoPedido, temSenha, tentativasEsgotadas } from './acesso.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -272,6 +272,11 @@ function ultimoLote(perfil: Perfil): { id: string; competencia: string; boletos:
 
 async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!hostPermitido(req) || !origemPermitida(req)) {
+    res.writeHead(403).end('Acesso negado');
+    return;
+  }
+  if (!origemDaLan(req)) {
+    // so a rede local (LAN): VPN, Tailscale e internet nunca entram
     res.writeHead(403).end('Acesso negado');
     return;
   }
