@@ -1,0 +1,102 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { IncomingMessage } from 'node:http';
+import { pastaPerfil } from '../perfis.js';
+
+/**
+ * Acesso pela REDE (PAINEL_REDE=1): cada usuario tem uma senha (guardada so como hash scrypt em
+ * dados/perfis/<id>/acesso.json) e, depois de entrar, so enxerga o proprio perfil. Quem abre pela
+ * propria maquina (127.0.0.1) nao precisa de login, como sempre foi.
+ */
+
+const arquivo = (id: string): string => join(pastaPerfil(id), 'acesso.json');
+
+export function temSenha(id: string): boolean {
+  try {
+    return existsSync(arquivo(id));
+  } catch {
+    return false;
+  }
+}
+
+export function definirSenha(id: string, senha: string): void {
+  if (senha.length < 8) throw new Error('a senha precisa ter pelo menos 8 caracteres');
+  const sal = randomBytes(16);
+  const hash = scryptSync(senha, sal, 32);
+  mkdirSync(pastaPerfil(id), { recursive: true });
+  writeFileSync(arquivo(id), JSON.stringify({ sal: sal.toString('hex'), hash: hash.toString('hex') }), 'utf8');
+}
+
+export function conferirSenha(id: string, senha: string): boolean {
+  if (!temSenha(id)) return false;
+  const { sal, hash } = JSON.parse(readFileSync(arquivo(id), 'utf8')) as { sal: string; hash: string };
+  const calculado = scryptSync(senha, Buffer.from(sal, 'hex'), 32);
+  return timingSafeEqual(calculado, Buffer.from(hash, 'hex'));
+}
+
+// ---- sessoes (em memoria: reiniciar o app desloga todo mundo) ----
+
+const VALIDADE_MS = 8 * 60 * 60_000;
+const sessoes = new Map<string, { perfilId: string; expira: number }>();
+
+export function criarSessao(perfilId: string): string {
+  const token = randomBytes(32).toString('hex');
+  sessoes.set(token, { perfilId, expira: Date.now() + VALIDADE_MS });
+  return token;
+}
+
+export function sessaoDoPedido(req: IncomingMessage): { token: string; perfilId: string } | undefined {
+  const cookie = req.headers.cookie ?? '';
+  const m = /(?:^|;\s*)contmia=([0-9a-f]{64})/.exec(cookie);
+  const token = m?.[1];
+  if (token === undefined) return undefined;
+  const s = sessoes.get(token);
+  if (s === undefined || s.expira < Date.now()) {
+    sessoes.delete(token);
+    return undefined;
+  }
+  return { token, perfilId: s.perfilId };
+}
+
+export function encerrarSessao(token: string): void {
+  sessoes.delete(token);
+}
+
+export const cookieDaSessao = (token: string): string => `contmia=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${VALIDADE_MS / 1000}`;
+export const cookieEncerrado = 'contmia=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0';
+
+// ---- limite de tentativas: 5 erros em 10 minutos travam aquele IP por 10 minutos ----
+
+const falhas = new Map<string, number[]>();
+
+export function tentativasEsgotadas(ip: string): boolean {
+  const agora = Date.now();
+  const recentes = (falhas.get(ip) ?? []).filter((t) => agora - t < 10 * 60_000);
+  falhas.set(ip, recentes);
+  return recentes.length >= 5;
+}
+
+export function registrarFalha(ip: string): void {
+  falhas.set(ip, [...(falhas.get(ip) ?? []), Date.now()]);
+}
+
+export function limparFalhas(ip: string): void {
+  falhas.delete(ip);
+}
+
+// ---- origem da requisicao ----
+
+export function ehLocal(req: IncomingMessage): boolean {
+  const ip = req.socket.remoteAddress ?? '';
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+/** Host de rede privada (192.168.x, 10.x, 172.16-31.x, 100.64-127.x), nome da maquina ou .local. Nada de nome publico. */
+export function hostDeRedeInterna(host: string): boolean {
+  const h = host.split(':')[0] ?? '';
+  if (/^(10\.|192\.168\.)/.test(h) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
+  // 100.64.0.0/10 = Tailscale/CGNAT (rede privada virtual)
+  if (/^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./.test(h)) return true;
+  return /^[a-z0-9-]+(\.local)?$/i.test(h) && !/^\d+$/.test(h);
+}

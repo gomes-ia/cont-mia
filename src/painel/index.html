@@ -159,6 +159,7 @@ async function api(rota, corpo) {
   const r = await fetch(rota, corpo === undefined ? {} : { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(corpo) });
   const j = await r.json();
   if (!('ok' in j)) throw new Error('O servidor do app é de uma versão antiga. No terminal onde ele está rodando, aperte Ctrl+C e rode npm run painel de novo.');
+  if (j.login && SESSAO) { location.reload(); throw new Error(j.mensagem); }
   if (!j.ok) throw new Error(j.mensagem || 'Erro inesperado');
   return j;
 }
@@ -180,10 +181,12 @@ function desenharMenu(ativo) {
         <div style="min-width:0"><div class="nome">${esc(p ? p.tituloCartao : '')}</div><div class="pequeno suave">${esc(p ? p.subCartao : '')}</div></div></div>
       <select id="perfil-sel" aria-label="Trocar de usuário">${SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('')}</select>
     </div>
+    ${SESSAO.remoto ? '<a class="item-menu" href="#" id="sair" style="margin-top:auto"><span>Sair</span></a>' : ''}
     ${MENU.map((m) => `<a class="item-menu ${m.id === ativo ? 'ativo' : ''}" href="#/${m.id}">${icone(m.id)}<span>${m.nome}</span>${m.aDefinir ? '<span class="etiqueta">em breve</span>' : ''}</a>`).join('')}`;
   $('tabbar').innerHTML = ABAS.map((a) => `<a class="aba ${a.id === ativo || (a.id === 'mais' && ['atendimentos','impostos','config','mais'].includes(ativo)) ? 'ativo' : ''}" href="#/${a.id}">${icone(a.id === 'notas' ? 'notas' : a.id)}${a.nome}</a>`).join('');
   $('perfil-topo').innerHTML = SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('');
   for (const id of ['perfil-sel', 'perfil-topo']) { const el = $(id); if (el) el.onchange = () => trocarPerfil(el.value); }
+  if ($('sair')) $('sair').onclick = async (e) => { e.preventDefault(); await fetch('/api/logout', { method: 'POST' }); location.reload(); };
 }
 
 async function trocarPerfil(id) {
@@ -550,8 +553,9 @@ PAGINAS.atendimentos = emBreve('Atendimentos', 'Esta área ainda está sendo def
 PAGINAS.impostos = emBreve('Impostos', 'Faturamento do mês e lembrete do DAS.');
 PAGINAS.mais = async () => {
   $('conteudo').innerHTML = `<div><h1>Mais</h1></div><section class="cartao"><div class="lista">${[['atendimentos','Atendimentos','em breve'],['impostos','Impostos','em breve'],['config','Configurações','']].map(([id, n, e]) => `<a class="item-menu" style="height:52px" href="#/${id}">${icone(id)}<span>${n}</span>${e ? `<span class="etiqueta">${e}</span>` : ''}</a>`).join('')}</div>
-    <label>Trocar de usuário<select id="perfil-mais">${SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('')}</select></label></section>`;
+    ${SESSAO.remoto ? '<button class="botao sec" id="sair-mais">Sair</button>' : ''}<label>Trocar de usuário<select id="perfil-mais">${SESSAO.perfis.map((x) => `<option value="${x.id}" ${x.id === PERFIL_ID ? 'selected' : ''}>${esc(x.rotulo)}</option>`).join('')}</select></label></section>`;
   $('perfil-mais').onchange = (e) => trocarPerfil(e.target.value);
+  if ($('sair-mais')) $('sair-mais').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.reload(); };
 };
 
 /* ---------- configurações: minha empresa e usuários ---------- */
@@ -559,14 +563,14 @@ PAGINAS.config = async () => {
   await carregarPerfil();
   const p = P.perfil, em = p.empresa, sv = p.servico, simples = em.regime === 'simples';
   $('conteudo').innerHTML = `
-    <div class="linha"><div><h1>Configurações</h1><p class="suave">Minha empresa: ${esc(em.razaoSocial)}</p></div><button class="botao sec" id="novo-usuario">Adicionar usuário</button></div>
+    <div class="linha"><div><h1>Configurações</h1><p class="suave">Minha empresa: ${esc(em.razaoSocial)}</p></div>${SESSAO.remoto ? '' : '<button class="botao sec" id="novo-usuario">Adicionar usuário</button>'}</div>
     ${SESSAO.simulado ? '<div class="faixa sim"><strong>Modo simulado.</strong> Nada é assinado nem enviado.</div>' : ''}
     <section class="cartao"><h2>1. Empresa</h2>${camposEmpresa('e', { nome: p.nome, cnpj: em.cnpj, razao: em.razaoSocial, fantasia: em.nomeFantasia || '', regime: em.regime, metodo: p.emissao.metodo, ibge: em.codigoMunicipio, municipio: em.municipio, fone: em.fone || '', email: em.email || '' }, true)}</section>
     <section class="cartao"><h2>2. Serviço padrão</h2>${camposServico('s', { atividade: sv.atividade, item: sv.itemListaServico, descricao: sv.descricao, nbs: sv.nbs, indop: sv.codigoIndicadorOperacao, cst: sv.cst, classTrib: sv.classificacaoTributaria, aliq: sv.aliquota, fed: sv.cargaTributaria ? sv.cargaTributaria.federal : 0, est: sv.cargaTributaria ? sv.cargaTributaria.estadual : 0, mun: sv.cargaTributaria ? sv.cargaTributaria.municipal : 0, dias: p.diasParaVencer }, simples)}</section>
     <div class="grupo" style="justify-content:flex-end"><button class="botao" id="salvar-perfil">Salvar configurações</button></div>
     <section class="cartao"><h2>Usuários neste computador</h2><div class="lista">${SESSAO.perfis.map((x) => `<div class="cliente"><div class="meio" style="flex:1 1 220px"><div class="nome">${esc(x.nome)}</div><div class="suave pequeno">${esc(x.razaoSocial)} · ${x.regime === 'mei' ? 'MEI' : 'Simples Nacional'} · emite ${x.metodo === 'govbr' ? 'pelo portal (gov.br)' : 'com certificado digital'}</div></div>${x.id === PERFIL_ID ? '<span class="etiqueta">atual</span>' : `<button class="botao sec pequeno" data-usar="${x.id}">Entrar como ${esc(x.nome)}</button>`}</div>`).join('')}</div></section>`;
   document.querySelectorAll('[data-usar]').forEach((b) => b.onclick = () => trocarPerfil(b.dataset.usar));
-  $('novo-usuario').onclick = formUsuario;
+  if ($('novo-usuario')) $('novo-usuario').onclick = formUsuario;
   $('salvar-perfil').onclick = async () => {
     try {
       await api('/api/perfil', { id: PERFIL_ID, perfil: lerPerfil('e', 's') });
@@ -624,9 +628,30 @@ function formUsuario() {
 /* ---------- diálogo ---------- */
 function abrirDialogo(html) { $('dlg').classList.remove('largo'); $('dlg-corpo').innerHTML = html; $('dlg').showModal(); $('dlg-corpo').querySelectorAll('[data-fechar]').forEach((b) => b.onclick = () => $('dlg').close()); }
 
+/* ---------- entrada pela rede ---------- */
+function telaLogin() {
+  const unico = SESSAO.perfis.length === 1;
+  document.body.innerHTML = `<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px">
+    <form id="form-login" class="cartao" style="width:100%;max-width:380px">
+      <div style="display:flex;align-items:center;gap:12px"><img src="/icone.svg" alt="" width="46" height="46" style="border-radius:12px"><div><h1 style="font-size:22px">ContMia</h1><p class="suave">Entre para continuar</p></div></div>
+      <label ${unico ? 'hidden' : ''}>Usuário<select id="l-perfil">${SESSAO.perfis.map((p) => `<option value="${esc(p.id)}">${esc(p.rotulo)}</option>`).join('')}</select></label>
+      <label>Senha<input id="l-senha" type="password" autocomplete="current-password" autofocus></label>
+      <div class="estado erro" id="l-erro" style="padding:0" hidden></div>
+      <button class="botao" type="submit">Entrar</button>
+    </form></div>`;
+  document.getElementById('form-login').onsubmit = async (e) => {
+    e.preventDefault();
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ perfil: document.getElementById('l-perfil').value, senha: document.getElementById('l-senha').value }) });
+    const j = await r.json();
+    if (j.ok) return location.reload();
+    const er = document.getElementById('l-erro'); er.textContent = j.mensagem || 'Não foi possível entrar.'; er.hidden = false;
+  };
+}
+
 /* ---------- início do app ---------- */
 async function iniciar() {
   SESSAO = await api('/api/sessao');
+  if (SESSAO.remoto && !SESSAO.logado) return telaLogin();
   if (SESSAO.perfis.length === 0) { $('conteudo').innerHTML = '<div class="faixa prod">Nenhum usuário cadastrado.</div>'; return; }
   try { PERFIL_ID = localStorage.getItem('perfil'); } catch (e) {}
   if (!SESSAO.perfis.some((p) => p.id === PERFIL_ID)) PERFIL_ID = SESSAO.perfis[0].id;

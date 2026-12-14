@@ -22,7 +22,8 @@
     "certificado": "tsx src/cli/certificado.ts",
     "teste-envio": "tsx src/cli/teste-envio.ts",
     "api-teste": "tsx src/cli/api-teste.ts",
-    "ler-xlsx": "tsx src/cli/ler-xlsx.ts"
+    "ler-xlsx": "tsx src/cli/ler-xlsx.ts",
+    "senha": "tsx src/cli/senha.ts"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.6",

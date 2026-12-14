@@ -1,4 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { networkInterfaces } from 'node:os';
+import { conferirSenha, cookieDaSessao, cookieEncerrado, criarSessao, ehLocal, encerrarSessao, hostDeRedeInterna, limparFalhas, registrarFalha, sessaoDoPedido, temSenha, tentativasEsgotadas } from './acesso.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +52,11 @@ import { documentoValido, soDigitos } from '../validacao.js';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 const PORTA = Number(process.env.PAINEL_PORTA ?? 5757);
-const ENDERECO = '127.0.0.1';
+const REDE = process.env.PAINEL_REDE === '1';
+const ENDERECO = REDE ? '0.0.0.0' : '127.0.0.1';
+
+/** Quem esta fazendo o pedido: a propria maquina (sem login) ou a rede (com login, so o proprio perfil). */
+const contexto = new AsyncLocalStorage<{ remoto: boolean; perfilId?: string }>();
 const SIMULADO = process.argv.includes('--simulado');
 
 let ocupado = false;
@@ -63,14 +70,18 @@ const ESTATICOS: Record<string, { arquivo: string; tipo: string }> = {
 
 function hostPermitido(req: IncomingMessage): boolean {
   const host = (req.headers.host ?? '').split(':')[0];
-  return host === '127.0.0.1' || host === 'localhost';
+  if (host === '127.0.0.1' || host === 'localhost') return true;
+  // pela rede interna: so nomes/enderecos de rede privada (nunca um nome publico apontando para ca)
+  return REDE && !ehLocal(req) && hostDeRedeInterna(req.headers.host ?? '');
 }
 
 /** Navegadores mandam Origin em POST; se vier, tem que ser o proprio app. */
 function origemPermitida(req: IncomingMessage): boolean {
   const origem = req.headers.origin;
   if (origem === undefined) return true;
-  return origem === `http://127.0.0.1:${PORTA}` || origem === `http://localhost:${PORTA}`;
+  if (origem === `http://127.0.0.1:${PORTA}` || origem === `http://localhost:${PORTA}`) return true;
+  // pela rede: a origem tem que ser o mesmo host que o navegador usou para chegar aqui
+  return REDE && origem === `http://${req.headers.host ?? ''}`;
 }
 
 async function certificado(perfil: Perfil): Promise<InfoWindows | null> {
@@ -154,9 +165,18 @@ function mensagemDe(erro: unknown): string {
   return e.message ?? 'erro inesperado';
 }
 
+/** Pela rede, so o proprio perfil e so se ele emitir pelo portal (certificado/token so na maquina do titular). */
+function garantirPermissao(id: string): void {
+  const c = contexto.getStore();
+  if (c?.remoto !== true) return;
+  if (c.perfilId !== id) throw new Error('sem permissao para este usuario');
+  if (carregarPerfil(id).emissao.metodo === 'certificado') throw new Error('este usuario so funciona na maquina do titular');
+}
+
 function perfilDoPedido(fonte: URLSearchParams | Record<string, unknown>): Perfil {
-  const id = fonte instanceof URLSearchParams ? fonte.get('perfil') : fonte.perfil;
-  return carregarPerfil(String(id ?? ''));
+  const id = String((fonte instanceof URLSearchParams ? fonte.get('perfil') : fonte.perfil) ?? '');
+  garantirPermissao(id);
+  return carregarPerfil(id);
 }
 
 function resumoDoPerfil(p: Perfil): object {
@@ -253,10 +273,63 @@ async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> 
     res.writeHead(403).end('Acesso negado');
     return;
   }
+  const remoto = !ehLocal(req);
+  const sessao = remoto ? sessaoDoPedido(req) : undefined;
+  await contexto.run({ remoto, ...(sessao !== undefined ? { perfilId: sessao.perfilId } : {}) }, () => tratarComContexto(req, res, remoto, sessao));
+}
+
+async function tratarComContexto(req: IncomingMessage, res: ServerResponse, remoto: boolean, sessao: { token: string; perfilId: string } | undefined): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${ENDERECO}:${PORTA}`);
   const rota = url.pathname;
   const get = req.method === 'GET';
   const post = req.method === 'POST';
+
+  if (remoto) {
+    if (post && rota === '/api/login') {
+      const corpo = await lerCorpo(req);
+      const ip = req.socket.remoteAddress ?? '?';
+      const id = String(corpo.perfil ?? '');
+      if (tentativasEsgotadas(ip)) {
+        json(res, 429, { ok: false, mensagem: 'Muitas tentativas erradas. Espere 10 minutos.' });
+        return;
+      }
+      let ok = false;
+      try {
+        ok = carregarPerfil(id).emissao.metodo !== 'certificado' && temSenha(id) && conferirSenha(id, String(corpo.senha ?? ''));
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        registrarFalha(ip);
+        json(res, 401, { ok: false, mensagem: 'Usuario ou senha incorretos.' });
+        return;
+      }
+      limparFalhas(ip);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': cookieDaSessao(criarSessao(id)) });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (post && rota === '/api/logout') {
+      if (sessao !== undefined) encerrarSessao(sessao.token);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': cookieEncerrado });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (get && rota === '/api/sessao') {
+      const todos = listarPerfis().filter((p) => p.emissao.metodo !== 'certificado' && temSenha(p.id));
+      const visiveis = sessao !== undefined ? todos.filter((p) => p.id === sessao.perfilId) : todos;
+      json(res, 200, { ok: true, simulado: SIMULADO, remoto: true, logado: sessao?.perfilId ?? null, perfis: sessao !== undefined ? visiveis.map(resumoDoPerfil) : visiveis.map((p) => ({ id: p.id, rotulo: (resumoDoPerfil(p) as { rotulo: string }).rotulo })) });
+      return;
+    }
+    if (rota.startsWith('/api/') && sessao === undefined) {
+      json(res, 401, { ok: false, login: true, mensagem: 'Entre com o seu usuario e senha.' });
+      return;
+    }
+    if (post && rota === '/api/perfis') {
+      json(res, 403, { ok: false, mensagem: 'Cadastrar usuarios so e possivel na maquina do titular.' });
+      return;
+    }
+  }
 
   if (get && (rota === '/' || rota === '/index.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
@@ -312,6 +385,7 @@ async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (post && rota === '/api/perfil') {
     const corpo = await lerCorpo(req);
     await exclusivo(res, async () => {
+      garantirPermissao(String(corpo.id ?? ''));
       const atual = carregarPerfil(String(corpo.id ?? ''));
       const novo = { ...(corpo.perfil as object), id: atual.id, ordem: atual.ordem } as Perfil;
       salvarPerfil(novo);
@@ -535,9 +609,15 @@ const servidor = createServer((req, res) => {
 });
 
 servidor.listen(PORTA, ENDERECO, () => {
-  console.log(`\nApp em http://${ENDERECO}:${PORTA}`);
+  console.log(`\nApp em http://localhost:${PORTA}`);
+  if (REDE) {
+    const ips = Object.values(networkInterfaces()).flat().filter((i) => i?.family === 'IPv4' && !i.internal).map((i) => i?.address);
+    console.log(`REDE INTERNA LIGADA: outros aparelhos da casa acessam por ${ips.map((ip) => `http://${ip}:${PORTA}`).join(' ou ')}`);
+    console.log('Pela rede so entram usuarios com senha (npm run senha -- <perfil>) e so veem o proprio perfil.');
+  }
   console.log(SIMULADO ? 'MODO SIMULADO: nada e assinado nem enviado.' : 'Modo real: certificado do Windows e API do Sistema Nacional (padrao: TREINO).');
   console.log(`Perfis: ${listarPerfis().map((p) => p.nome).join(', ') || '(nenhum)'}`);
   console.log(`Pasta de notas: ${config.PASTA_NOTAS ?? '(nao configurada)'}`);
-  console.log('Aberto so nesta maquina. Ctrl+C para parar.\n');
+  if (!REDE) console.log('Aberto so nesta maquina. Ctrl+C para parar.\n');
+  else console.log('Ctrl+C para parar.\n');
 });
