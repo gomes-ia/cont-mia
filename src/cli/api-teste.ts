@@ -17,7 +17,7 @@ import type { PedidoHttp } from '../api/nacional.js';
  * uso: npm run api-teste
  */
 
-const DPS_INEXISTENTE = 'DPS353940023730587200017800001000000000099999';
+const DPS_INEXISTENTE = '353940023730587200017800001000000000099999';
 
 async function principal(): Promise<void> {
   const info = await inspecionarWindows({ cnpj: config.PRESTADOR_CNPJ ?? '' });

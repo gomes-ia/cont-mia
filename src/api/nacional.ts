@@ -62,8 +62,13 @@ export function pedidoDeEnvio(id: string, ambiente: AmbienteApi, xmlAssinado: st
 }
 
 /** HEAD /dps/{id}: diz se existe NFS-e gerada para aquele DPS (qualquer certificado valido). */
+/** A API de consulta quer so os 42 numeros do identificador, sem o prefixo "DPS" (confirmado: E2400). */
+export function idParaConsulta(idDps: string): string {
+  return idDps.replace(/^DPS/, "");
+}
+
 export function pedidoVerificarDps(id: string, ambiente: AmbienteApi, idDps: string): PedidoHttp {
-  return { id, metodo: 'HEAD', url: `${baseApi(ambiente)}/dps/${idDps}` };
+  return { id, metodo: 'HEAD', url: `${baseApi(ambiente)}/dps/${idParaConsulta(idDps)}` };
 }
 
 export function pedidoConsultarNfse(id: string, ambiente: AmbienteApi, chave: string): PedidoHttp {

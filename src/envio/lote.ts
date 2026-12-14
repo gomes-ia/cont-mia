@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { verificarAssinatura } from '../assinatura/assinar.js';
 import {
   baseApi,
+  idParaConsulta,
   interpretarEnvio,
   pedidoConsultarNfse,
   pedidoDeEnvio,
@@ -515,7 +516,7 @@ export async function verificarIncertas(perfil: Perfil, ambiente: AmbienteApi, t
   if (pendentes.length === 0) return [];
 
   const respostas = await transporte(
-    pendentes.map(([chave, n]) => ({ id: chave, metodo: 'GET' as const, url: `${baseApi(ambiente)}/dps/${n.idDps}` })),
+    pendentes.map(([chave, n]) => ({ id: chave, metodo: 'GET' as const, url: `${baseApi(ambiente)}/dps/${idParaConsulta(n.idDps)}` })),
   );
 
   const resultados: ResultadoItem[] = [];
