@@ -341,7 +341,7 @@ function desenharAmbiente() {
   const govbr = P.perfil.emissao.metodo === 'govbr';
   if (govbr) {
     f.className = 'faixa info';
-    f.innerHTML = '<strong>Como emitir, em 3 passos</strong><ol style="margin:8px 0 12px 18px;padding:0"><li>Clique em <strong>Gerar notas</strong> e confira os dados em <strong>Conferir nota</strong>.</li><li>Clique em <strong>Abrir Emissor Nacional</strong>. Se você não estiver logada, o portal pede o gov.br e depois te leva de volta para emitir. Emita a nota com os dados da ficha.</li><li>Volte aqui e digite o número da nota em <strong>Registrar nota emitida</strong>.</li></ol><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none;height:42px;font-size:14px" href="https://www.nfse.gov.br/EmissorNacional/" target="_blank" rel="noopener">Abrir Emissor Nacional (gov.br)</a>';
+    f.innerHTML = '<strong>Como emitir, em 3 passos</strong><ol style="margin:8px 0 12px 18px;padding:0"><li>Clique em <strong>Gerar notas</strong> e confira os dados em <strong>Conferir nota</strong>.</li><li>Clique em <strong>Abrir Emissor Nacional</strong>. Se você não estiver logada, o portal pede o gov.br e depois te leva de volta para emitir. Emita a nota com os dados da ficha.</li><li>No portal, baixe o <strong>XML</strong> e o <strong>PDF</strong> da nota. Volte aqui e clique em <strong>Enviar XML e PDF do portal</strong>: o app lê o número sozinho, confere os dados e guarda tudo com o nome padrão.</li></ol><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none;height:42px;font-size:14px" href="https://www.nfse.gov.br/EmissorNacional/" target="_blank" rel="noopener">Abrir Emissor Nacional (gov.br)</a>';
     return;
   }
   const prod = $('ambiente').value === 'producao';
@@ -365,6 +365,7 @@ function desenharLista() {
   box.querySelectorAll('[data-ficha]').forEach((a) => a.onclick = () => verFicha(a.dataset.ficha));
   box.querySelectorAll('[data-registrar]').forEach((b) => b.onclick = () => registrarPortal(b.dataset.registrar));
   box.querySelectorAll('[data-portal]').forEach((a) => a.onclick = () => jaEmitidaNoPortal(a.dataset.portal));
+  box.querySelectorAll('[data-upload]').forEach((i) => i.onchange = () => enviarArquivosDoPortal(i.dataset.upload, [...i.files]));
   atualizarTotal();
 }
 function atualizarTotal() {
@@ -376,7 +377,7 @@ function estadoItem(i) {
   const govbr = P.perfil.emissao.metodo === 'govbr';
   if (i.situacao === 'pronta') {
     const extra = govbr
-      ? `<a data-ficha="${i.modeloId}">Conferir nota</a><input placeholder="Nº da nota" data-num="${i.modeloId}" inputmode="numeric" aria-label="Número da NFS-e emitida"><button class="botao sec pequeno" data-registrar="${i.modeloId}" data-trava>Registrar nota emitida</button>`
+      ? `<a data-ficha="${i.modeloId}">Conferir nota</a><label class="botao sec pequeno" style="display:inline-flex;align-items:center;cursor:pointer">Enviar XML e PDF do portal<input type="file" accept=".xml,.pdf,application/xml,text/xml,application/pdf" multiple hidden data-upload="${i.modeloId}"></label><span class="suave pequeno">Nota esperada: nº ${i.numeroSugerido ?? '?'}</span><details style="flex:1 1 100%"><summary class="suave pequeno">Prefiro só informar o número</summary><div class="grupo" style="margin-top:8px"><input placeholder="Nº da nota" value="${i.numeroSugerido ?? ''}" data-num="${i.modeloId}" inputmode="numeric" aria-label="Número da NFS-e emitida" style="width:120px"><button class="botao sec pequeno" data-registrar="${i.modeloId}" data-trava>Confirmar nº</button></div></details>`
       : `<a data-ficha="${i.modeloId}">Conferir nota</a><a data-portal="${i.modeloId}">Já emitida no portal</a>`;
     const rotulo = govbr ? 'Pronta para emitir no portal' : 'Pronta para conferir: dados válidos no esquema oficial. Ainda não foi emitida.';
     return `<div class="estado ok"><span>${rotulo}</span>${extra}</div>`;
@@ -448,6 +449,34 @@ function linhasResultado(rs) {
     return `<div class="estado aviso" style="padding-left:0"><strong>${esc(r.razaoSocial)}</strong> <span>Não enviada: ${esc(r.motivo || '')}</span></div>`;
   }).join('');
 }
+
+function lerArquivo(arq, comoTexto) {
+  return new Promise((ok, erro) => {
+    const r = new FileReader();
+    r.onerror = () => erro(new Error('não consegui ler ' + arq.name));
+    r.onload = () => ok(comoTexto ? String(r.result) : String(r.result).split(',')[1] || '');
+    comoTexto ? r.readAsText(arq) : r.readAsDataURL(arq);
+  });
+}
+
+async function enviarArquivosDoPortal(id, arquivos) {
+  const xmlArq = arquivos.find((a) => /\.xml$/i.test(a.name));
+  const pdfArq = arquivos.find((a) => /\.pdf$/i.test(a.name));
+  if (!xmlArq) return alert('Escolha também o arquivo XML da nota (o app lê o número dele). O PDF é opcional.');
+  trabalhando(true, 'Lendo a nota enviada…');
+  try {
+    const corpo = { perfil: PERFIL_ID, lote: LOTE.id, item: id, xml: await lerArquivo(xmlArq, true) };
+    if (pdfArq) corpo.pdfBase64 = await lerArquivo(pdfArq, false);
+    const j = await api('/api/portal/importar', corpo);
+    const it = LOTE.itens.find((x) => x.modeloId === id); it.situacao = 'ja-emitida'; it.motivo = `Emitida no portal (NFS-e ${j.nNFSe}).`;
+    NOTA_IMPORTADA = { id, ...j };
+    desenharLista();
+    $('resultado').hidden = false; $('res-titulo').textContent = `Nota nº ${j.nNFSe} registrada`;
+    $('res-corpo').innerHTML = `<p class="suave">Número, chave e valores lidos do XML. Os arquivos foram guardados com o nome padrão.</p>${(j.avisos || []).map((a) => `<div class="estado aviso" style="padding-left:0">Atenção: ${esc(a)}</div>`).join('')}
+      <div style="margin-top:10px" class="grupo"><a class="botao" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/baixar-tudo?${q()}&lote=${LOTE.id}">Baixar tudo (XML${j.arquivoPdf ? ' e PDF' : ''} em ZIP)</a></div>`;
+  } catch (e) { alert(e.message); } finally { trabalhando(false); }
+}
+let NOTA_IMPORTADA = null;
 
 async function jaEmitidaNoPortal(id) {
   const numero = (prompt('Esta nota já foi emitida pelo portal? Digite o número da NFS-e que o portal mostrou. O app passa a tratá-la como emitida e não emite de novo.') || '').trim();

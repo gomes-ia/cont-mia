@@ -68,3 +68,14 @@ export function reservarNDps(pasta: string, estado: EstadoEnvios, ambiente: Ambi
   salvarEnvios(pasta, estado);
   return numero;
 }
+
+/** Proximo numero esperado do portal: maior nNFSe ja registrado + 1 (so contam notas de producao). */
+export function proximoNumeroDoPortal(estado: EstadoEnvios): number {
+  let maior = 0;
+  for (const n of Object.values(estado.notas)) {
+    if (n.ambiente !== 'producao' || n.situacao !== 'gerada') continue;
+    const num = Number(n.nNFSe);
+    if (Number.isInteger(num) && num > maior) maior = num;
+  }
+  return maior + 1;
+}

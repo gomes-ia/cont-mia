@@ -20,7 +20,7 @@ import { pastaEstadoPerfil, perfilPadrao, type Perfil } from '../perfis.js';
 import { dhEmiBrasilia, montarDps } from '../xml/dps-nacional.js';
 import { validarDpsXsd } from '../xml/validar-xsd.js';
 import { documentoValido, soDigitos } from '../validacao.js';
-import { chaveNota, lerEnvios, proximoNDps, reservarNDps, salvarEnvios } from './estado.js';
+import { chaveNota, lerEnvios, proximoNDps, proximoNumeroDoPortal, reservarNDps, salvarEnvios } from './estado.js';
 import type { Assinador } from './transporte.js';
 
 /**
@@ -93,6 +93,8 @@ export interface ItemLote {
   boleto?: string;
   /** dados para o visualizador da nota na tela */
   previa?: PreviaNota;
+  /** perfis gov.br: numero que o portal deve dar a esta nota (sequencia das ja registradas) */
+  numeroSugerido?: number;
 }
 
 export interface Lote {
@@ -176,7 +178,7 @@ function modeloManual(perfil: Perfil, m: EntradaManual): Modelo {
 }
 
 /** Nome-base livre: se ja existir arquivo igual na pasta, acrescenta _2, _3... (nunca sobrescreve). */
-function nomeUnico(pasta: string, base: string): string {
+export function nomeUnico(pasta: string, base: string): string {
   let nome = base;
   for (let i = 2; existsSync(join(pasta, `${nome}.pdf`)) || existsSync(join(pasta, `${nome}.xml`)); i += 1) nome = `${base}_${i}`;
   return nome;
@@ -241,6 +243,7 @@ export async function prepararLote(perfil: Perfil, p: ParametrosLote, deps: Depe
   // novo ou descartar nunca deixa buraco na numeracao.
   const baseNDps = proximoNDps(estado, p.ambiente, config.DPS_SERIE);
   let numerados = 0;
+  let sugeridos = 0;
   for (const { modelo, valor } of escolhidos) {
     const base: ItemLote = {
       modeloId: modelo.id,
@@ -275,6 +278,7 @@ export async function prepararLote(perfil: Perfil, p: ParametrosLote, deps: Depe
           ficha: fichaEmissorNacional(gerada, perfil.empresa.regime),
           previa: previaDaNota(gerada, perfil.empresa),
           boleto: fichaCobranca(gerada),
+          numeroSugerido: proximoNumeroDoPortal(estado) + sugeridos++,
         });
         continue;
       }

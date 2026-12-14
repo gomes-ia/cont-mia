@@ -33,6 +33,7 @@ import {
 } from '../envio/lote.js';
 import { chaveNota, lerEnvios } from '../envio/estado.js';
 import { criarZip } from '../zip.js';
+import { importarNotaDoPortal } from '../envio/portal.js';
 import { completarComNfseXml, dadosDePrevia, gerarPdfDanfse, htmlDanfse, nomeBaseDoArquivo, prefixoDoArquivo } from '../danfse.js';
 import {
   assinadorSimulado,
@@ -119,12 +120,12 @@ async function dependencias(perfil: Perfil): Promise<Dependencias> {
   };
 }
 
-async function lerCorpo(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function lerCorpo(req: IncomingMessage, limite = 1_000_000): Promise<Record<string, unknown>> {
   const pedacos: Buffer[] = [];
   let total = 0;
   for await (const pedaco of req) {
     total += (pedaco as Buffer).length;
-    if (total > 1_000_000) throw new Error('corpo grande demais');
+    if (total > limite) throw new Error('corpo grande demais');
     pedacos.push(pedaco as Buffer);
   }
   const texto = Buffer.concat(pedacos).toString('utf8');
@@ -502,6 +503,28 @@ async function tratarComContexto(req: IncomingMessage, res: ServerResponse, remo
     await exclusivo(res, async () => {
       descartarLote(perfilDoPedido(corpo), String(corpo.lote));
       return {};
+    });
+    return;
+  }
+
+  // perfil gov.br: o usuario envia o XML (e o PDF) que baixou do portal; o app le o numero e confere
+  if (post && rota === '/api/portal/importar') {
+    const corpo = await lerCorpo(req, 12_000_000);
+    await exclusivo(res, async () => {
+      const perfil = perfilDoPedido(corpo);
+      const lote = lerLote(perfil, String(corpo.lote));
+      const item = lote.itens.find((i) => i.modeloId === String(corpo.item));
+      if (item === undefined) throw new Error('cliente nao encontrado neste lote');
+      const xml = String(corpo.xml ?? '');
+      if (xml.trim() === '') throw new Error('envie o arquivo XML da nota');
+      const pdf = typeof corpo.pdfBase64 === 'string' && corpo.pdfBase64 !== '' ? Buffer.from(corpo.pdfBase64, 'base64') : undefined;
+      if (pdf !== undefined && pdf.subarray(0, 4).toString('latin1') !== '%PDF') throw new Error('o arquivo enviado como PDF nao e um PDF');
+      return importarNotaDoPortal(perfil, {
+        xml,
+        modeloId: item.modeloId,
+        ...(pdf !== undefined ? { pdf } : {}),
+        esperado: { valor: item.valor, cnpjTomador: item.cnpj, competencia: lote.competencia },
+      });
     });
     return;
   }

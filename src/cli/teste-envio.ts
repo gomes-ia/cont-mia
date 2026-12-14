@@ -179,6 +179,31 @@ try {
   const depois = await prepararLote(rayanne, { ambiente: 'producao', ano: 2026, mes: 12, ...data, itens: [{ modeloId: 'orbe' }] }, deps);
   confere('depois de registrar a nota 3, o mes vira "ja emitido"', depois.itens[0]?.situacao === 'ja-emitida');
 
+  console.log('\n8b. Rayanne envia o XML do portal (numero lido do arquivo)');
+  const { pastaNotas: _semDrive, ...rayanneSemPasta } = rayanne;
+  void _semDrive;
+  const xmlNota = (n: number, cnpjPrest: string, valor: string, comp: string): string =>
+    `<?xml version="1.0" encoding="utf-8"?><NFSe versao="1.02" xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS35394002269314148000105000000000000${n}261200001ABCD"><nNFSe>${n}</nNFSe><emit><CNPJ>${cnpjPrest}</CNPJ></emit><DPS versao="1.02"><infDPS Id="DPS1"><tpAmb>1</tpAmb><dCompet>${comp}</dCompet><prest><CNPJ>${cnpjPrest}</CNPJ></prest><toma><CNPJ>53277567000176</CNPJ><xNome>ORBE VENTURES LTDA</xNome></toma><valores><vServPrest><vServ>${valor}</vServ></vServPrest></valores></infDPS></DPS></infNFSe></NFSe>`;
+  const loteR8 = await prepararLote(rayanneSemPasta, { ambiente: 'producao', ano: 2028, mes: 3, emissao: '2028-03-05', itens: [{ modeloId: 'orbe' }] }, deps);
+  const orbeR = loteR8.itens[0];
+  const n0 = orbeR?.numeroSugerido ?? -1;
+  confere('sugere o proximo numero da sequencia', n0 >= 1);
+  const { importarNotaDoPortal } = await import('../envio/portal.js');
+  let cnpjErrado = false;
+  try { importarNotaDoPortal(rayanneSemPasta, { xml: xmlNota(n0, '11222333000181', '5000.00', '2028-03-05'), modeloId: 'orbe' }); } catch { cnpjErrado = true; }
+  confere('XML de outro CNPJ e recusado', cnpjErrado);
+  const imp = importarNotaDoPortal(rayanneSemPasta, { xml: xmlNota(n0, rayanne.empresa.cnpj, '5000.00', '2028-03-05'), pdf: Buffer.from('%PDF-1.4 teste'), modeloId: 'orbe', esperado: { valor: orbeR?.valor ?? 0, cnpjTomador: orbeR?.cnpj ?? '', competencia: '2028-03' } });
+  confere('le o numero e a chave do XML', imp.nNFSe === String(n0) && imp.chave.startsWith('3539400226931414800010500'));
+  confere('arquivos com o nome padrao RAYANNE-ORBE_03_2028', imp.arquivoXml.endsWith('RAYANNE-ORBE_03_2028.xml') && (imp.arquivoPdf ?? '').endsWith('RAYANNE-ORBE_03_2028.pdf'));
+  confere('sem avisos quando tudo confere', imp.avisos.length === 0);
+  let duplicada = false;
+  try { importarNotaDoPortal(rayanneSemPasta, { xml: xmlNota(n0 + 1, rayanne.empresa.cnpj, '5000.00', '2028-03-06'), modeloId: 'orbe' }); } catch { duplicada = true; }
+  confere('mesmo cliente e mes nao registra duas vezes', duplicada);
+  const proxima = await prepararLote(rayanneSemPasta, { ambiente: 'producao', ano: 2028, mes: 4, emissao: '2028-04-05', itens: [{ modeloId: 'orbe' }] }, deps);
+  confere('proxima nota sugerida e a seguinte', proxima.itens[0]?.numeroSugerido === n0 + 1);
+  const aviso = importarNotaDoPortal(rayanneSemPasta, { xml: xmlNota(n0 + 4, rayanne.empresa.cnpj, '4000.00', '2028-04-05'), modeloId: 'orbe', esperado: { valor: 5000, cnpjTomador: '53277567000176', competencia: '2028-04' } });
+  confere('avisa valor e sequencia diferentes', aviso.avisos.length === 2);
+
   console.log('\n9. Isolamento entre perfis');
   const estL = lerEnvios(pastaEstadoPerfil('leandro')).notas;
   const estR = lerEnvios(pastaEstadoPerfil('rayanne')).notas;
