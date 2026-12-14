@@ -36,7 +36,8 @@ const esquema = z.object({
   // o treino nao tem o servico de DANFSe (404 em tudo); vazio = nem tenta
   NFSE_DANFSE_TREINO: z.string().default(''),
   NFSE_DANFSE_PRODUCAO: z.string().url().default('https://adn.nfse.gov.br/danfse'),
-  NFSE_API_PRODUCAO: z.string().url().default('https://sefin.nfse.gov.br/SefinNacional'),
+  // producao: o endereco /v2 e o do leiaute DPS 1.02 (o antigo /SefinNacional so aceita 1.01 e rejeita com E1235)
+  NFSE_API_PRODUCAO: z.string().url().default('https://sefin.nfse.gov.br/v2'),
   /** Pasta onde o XML das notas de PRODUCAO e arquivado (ano/MES-AA). Vazio = so saida/. */
   PASTA_NOTAS: z.string().optional(),
   ASSINATURA_C14N: z.enum(['inclusiva', 'exclusiva']).default('inclusiva'),
